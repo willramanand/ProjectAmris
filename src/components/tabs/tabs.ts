@@ -146,6 +146,7 @@ export class AmTab extends LitElement {
   render() {
     return html`
       <button
+        type="button"
         part="tab"
         role="tab"
         aria-selected=${String(this.selected)}
@@ -203,7 +204,7 @@ export class AmTabPanel extends LitElement {
  *
  * @csspart nav - The tab navigation bar
  *
- * @fires am-change - Fires when the active tab changes with { panel } detail
+ * @fires {CustomEvent<{ panel: string }>} am-change - Fires when the active tab changes with { panel } detail
  *
  * @example
  * ```html

@@ -17,7 +17,7 @@ import { uniqueId } from '../../utilities/unique-id.js';
  * @csspart body - The collapsible body region
  * @csspart chevron - The expand/collapse chevron icon
  *
- * @fires am-toggle - Fires when toggled with { open } detail
+ * @fires {CustomEvent<{ open: boolean }>} am-toggle - Fires when toggled with { open } detail
  */
 @customElement('am-accordion-item')
 export class AmAccordionItem extends LitElement {
@@ -95,6 +95,11 @@ export class AmAccordionItem extends LitElement {
 
       .body {
         overflow: hidden;
+        transition: visibility var(--am-duration-normal) allow-discrete;
+      }
+
+      :host(:not([open])) .body {
+        visibility: hidden;
       }
 
       .body-inner {
@@ -106,7 +111,7 @@ export class AmAccordionItem extends LitElement {
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .chevron, .body-wrapper { transition: none; }
+        .chevron, .body-wrapper, .body { transition: none; }
       }
     `,
   ];
@@ -127,6 +132,7 @@ export class AmAccordionItem extends LitElement {
   render() {
     return html`
       <button
+        type="button"
         class="header"
         part="header"
         id=${this._headerId}
@@ -148,6 +154,7 @@ export class AmAccordionItem extends LitElement {
           id=${this._bodyId}
           role="region"
           aria-labelledby=${this._headerId}
+          ?inert=${!this.open}
         >
           <div class="body-inner">
             <slot></slot>

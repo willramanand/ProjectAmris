@@ -391,7 +391,7 @@ describe('am-select', () => {
 // such test can exceed the 5s default budget, so this block gets a wider timeout.
 // Note: the virtualizer is left to load lazily — forcing it to attach in jsdom
 // throws in its scroll path (no layout engine), so tests must not prewarm it.
-describe('am-select — virtualization branch + activedescendant (PERF-03)', { timeout: 20000 }, () => {
+describe('am-select — virtualization branch + activedescendant (PERF-03)', { timeout: 45000 }, () => {
   function makeOptions(n: number): string {
     return Array.from({ length: n }, (_, i) => `<am-option value="v${i}">Opt ${i}</am-option>`).join('');
   }

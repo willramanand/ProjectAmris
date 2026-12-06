@@ -89,13 +89,18 @@ try {
   let packJson;
   try {
     const out = run(['pack', '--json'], { cwd: repoRoot });
-    const jsonStart = out.indexOf('[');
+    const match = out.match(/^[ \t]*[\[{]/m);
+    const jsonStart = match?.index ?? -1;
     if (jsonStart === -1) throw new Error(`no JSON in npm pack output:\n${out}`);
     packJson = JSON.parse(out.slice(jsonStart));
   } catch (err) {
     fail(`\`npm pack --json\` failed: ${err.message}`);
   }
-  const entry = Array.isArray(packJson) ? packJson[0] : packJson;
+  const entry = Array.isArray(packJson)
+    ? packJson[0]
+    : packJson?.filename
+      ? packJson
+      : Object.values(packJson ?? {})[0];
   if (!entry || !entry.filename) fail('npm pack --json returned no filename');
 
   // Scoped names render on disk with '@' dropped and '/' -> '-'. Prefer the exact

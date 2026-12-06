@@ -27,10 +27,16 @@ describe('am-table', () => {
     expect(el.hasAttribute('compact')).toBe(true);
   });
 
-  it('injects a scoped <style> element into light DOM for native table styling', async () => {
-    const el = await fixture<HTMLElement>('<am-table><table></table></am-table>');
-    const styleEl = el.querySelector('style');
-    expect(styleEl).toBeTruthy();
-    expect(styleEl?.textContent).toContain('table');
+  it('styles slotted table via a single shared stylesheet without polluting light DOM', async () => {
+    const el1 = await fixture<HTMLElement>('<am-table><table></table></am-table>');
+    const el2 = await fixture<HTMLElement>('<am-table striped><table></table></am-table>');
+    expect(el1.querySelector('style')).toBeNull();
+    expect(el2.querySelector('style')).toBeNull();
+    const fallbackStyles = document.head.querySelectorAll('style[data-am-table-styles]');
+    const hasAdopted =
+      typeof Document !== 'undefined' &&
+      'adoptedStyleSheets' in Document.prototype &&
+      document.adoptedStyleSheets.length > 0;
+    expect(fallbackStyles.length === 1 || hasAdopted).toBe(true);
   });
 });

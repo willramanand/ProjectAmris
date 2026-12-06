@@ -9,7 +9,7 @@ type MockInternalsState = {
 const internalsKey = Symbol.for('amris.test.elementInternals');
 
 class MockElementInternals implements Partial<ElementInternals> {
-  form: HTMLFormElement | null = null;
+  private _host: HTMLElement | null;
   labels = [] as unknown as NodeListOf<HTMLLabelElement>;
   role: string | null = null;
   states = new Set<string>() as unknown as CustomStateSet;
@@ -62,12 +62,34 @@ class MockElementInternals implements Partial<ElementInternals> {
     validationMessage: '',
   };
 
+  constructor(host?: HTMLElement) {
+    this._host = host ?? null;
+  }
+
+  get form(): HTMLFormElement | null {
+    return this._host?.closest('form') ?? null;
+  }
+
   get shadowRoot(): ShadowRoot | null {
     return null;
   }
 
   get validity(): ValidityState {
-    return this.state.validity as ValidityState;
+    const f = this.state.validity;
+    const valid = !Object.values(f).some(Boolean);
+    return {
+      badInput: Boolean(f.badInput),
+      customError: Boolean(f.customError),
+      patternMismatch: Boolean(f.patternMismatch),
+      rangeOverflow: Boolean(f.rangeOverflow),
+      rangeUnderflow: Boolean(f.rangeUnderflow),
+      stepMismatch: Boolean(f.stepMismatch),
+      tooLong: Boolean(f.tooLong),
+      tooShort: Boolean(f.tooShort),
+      typeMismatch: Boolean(f.typeMismatch),
+      valueMissing: Boolean(f.valueMissing),
+      valid,
+    };
   }
 
   get validationMessage(): string {
@@ -128,7 +150,7 @@ Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
   configurable: true,
   value(this: HTMLElement) {
     if (!this[internalsKey]) {
-      this[internalsKey] = new MockElementInternals();
+      this[internalsKey] = new MockElementInternals(this);
     }
 
     return this[internalsKey];

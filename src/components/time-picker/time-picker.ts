@@ -39,9 +39,10 @@ const VALUE_MISSING_MESSAGE = 'Please fill out this field.';
  * Uses separate hour/minute/second segments with keyboard arrow navigation.
  *
  * @csspart input - The time input container
+ * @csspart error - The validation error message region
  *
- * @fires input - Fires when the time changes
- * @fires change - Fires when the time changes
+ * @fires {Event} input - Fires when the time changes
+ * @fires {Event} change - Fires when the time changes
  *
  * @example
  * ```html
@@ -59,7 +60,21 @@ export class AmTimePicker extends LitElement {
   @property() name = '';
   @property() placeholder = '';
   @property({ reflect: true }) size: TimePickerSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) readonly = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property({ type: Boolean, reflect: true }) required = false;
@@ -125,7 +140,8 @@ export class AmTimePicker extends LitElement {
     resetStyles,
     css`
       :host { display: block; width: 100%; font-family: var(--am-font-sans); }
-      :host([disabled]) { pointer-events: none; }
+      :host([disabled]),
+      :host(:disabled) { pointer-events: none; }
 
       .wrapper {
         display: flex;
@@ -155,7 +171,8 @@ export class AmTimePicker extends LitElement {
       }
 
       .wrapper.invalid { border-color: var(--am-danger); }
-      :host([disabled]) .wrapper { opacity: var(--am-disabled-opacity); }
+      :host([disabled]) .wrapper,
+      :host(:disabled) .wrapper { opacity: var(--am-disabled-opacity); }
 
       .clock-icon {
         width: 1rem; height: 1rem;
@@ -346,6 +363,7 @@ export class AmTimePicker extends LitElement {
       }
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -359,8 +377,15 @@ export class AmTimePicker extends LitElement {
     `,
   ];
 
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     this._parseValue();
   }
 
@@ -376,7 +401,8 @@ export class AmTimePicker extends LitElement {
     if (changed.has('value') && changed.get('value') !== undefined) {
       this._parseValue();
     }
-    this._internals?.setFormValue(this._formatValue());
+    const formVal = this.value ? this._formatValue() : '';
+    this._internals?.setFormValue(formVal);
     // COMPAT-03: below the ElementInternals floor (internals is null), mirror the
     // serialized time-string value onto a hidden Light-DOM input when the
     // consumer has opted in; otherwise warn once. XOR-gated on `!this._internals`,
@@ -385,7 +411,8 @@ export class AmTimePicker extends LitElement {
       if (isFormFallbackEnabled()) {
         syncFormFallback(this, {
           name: this.name,
-          value: this._formatValue(),
+          value: formVal,
+          required: this.required,
           disabled: this.disabled,
         });
       } else {
@@ -451,6 +478,35 @@ export class AmTimePicker extends LitElement {
    */
   setCustomError(message: string): void {
     this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._parseValue();
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      this._parseValue();
+    }
   }
 
   private _parseValue() {
@@ -667,11 +723,11 @@ export class AmTimePicker extends LitElement {
   private _renderSegmentCol(segment: 'hours' | 'minutes' | 'seconds') {
     return html`
       <div class="segment-col">
-        <button class="stepper" tabindex="-1" aria-hidden="true"
+        <button type="button" class="stepper" tabindex="-1" aria-hidden="true"
           @click=${() => this._adjustSegment(segment, 1)}>
           ${this._chevronUp}
         </button>
-        <button class="segment ${this._activeSegment === segment ? (this._isEditing(segment) ? 'editing' : 'active') : ''}"
+        <button type="button" class="segment ${this._activeSegment === segment ? (this._isEditing(segment) ? 'editing' : 'active') : ''}"
           data-segment=${segment}
           aria-label="${segment === 'hours' ? 'Hours' : segment === 'minutes' ? 'Minutes' : 'Seconds'} — type digits or use arrow keys"
           aria-invalid=${this.invalid ? 'true' : nothing}
@@ -684,7 +740,7 @@ export class AmTimePicker extends LitElement {
           @touchend=${this._handleTouchEnd}>
           ${this._renderSegmentContent(segment)}
         </button>
-        <button class="stepper" tabindex="-1" aria-hidden="true"
+        <button type="button" class="stepper" tabindex="-1" aria-hidden="true"
           @click=${() => this._adjustSegment(segment, -1)}>
           ${this._chevronDown}
         </button>
@@ -722,11 +778,11 @@ export class AmTimePicker extends LitElement {
           ` : nothing}
           ${this.use12Hour ? html`
             <div class="period-col">
-              <button class="stepper" tabindex="-1" aria-hidden="true"
+              <button type="button" class="stepper" tabindex="-1" aria-hidden="true"
                 @click=${() => this._adjustSegment('period', 1)}>
                 ${this._chevronUp}
               </button>
-              <button class="period ${this._activeSegment === 'period' ? 'active' : ''}"
+              <button type="button" class="period ${this._activeSegment === 'period' ? 'active' : ''}"
                 data-segment="period"
                 aria-label="AM/PM — press A or P to change"
                 aria-invalid=${this.invalid ? 'true' : nothing}
@@ -739,7 +795,7 @@ export class AmTimePicker extends LitElement {
                 @touchend=${this._handleTouchEnd}>
                 ${this._period}
               </button>
-              <button class="stepper" tabindex="-1" aria-hidden="true"
+              <button type="button" class="stepper" tabindex="-1" aria-hidden="true"
                 @click=${() => this._adjustSegment('period', 1)}>
                 ${this._chevronDown}
               </button>

@@ -92,8 +92,8 @@ describe('am-data-grid virtualization (real Chromium)', () => {
     expect(grid.getAttribute('role')).toBe('grid');
     expect(host.shadowRoot?.querySelector('table')).toBeNull();
 
-    // aria-rowcount is the FULL total from state, not the mounted-row count.
-    expect(grid.getAttribute('aria-rowcount')).toBe('2000');
+    // aria-rowcount is the FULL total from state (header row + data rows), not the mounted-row count.
+    expect(grid.getAttribute('aria-rowcount')).toBe('2001');
 
     host.remove();
   });

@@ -116,6 +116,83 @@ export class ValidationController implements ReactiveController {
     return this._custom !== null || this._touched;
   }
 
+  /** The form associated with this control, if any. */
+  get form(): HTMLFormElement | null {
+    try {
+      return this._opts.internals()?.form ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The underlying ValidityState from ElementInternals, with customError reflected. */
+  get validity(): ValidityState | undefined {
+    try {
+      const native = this._opts.internals()?.validity;
+      if (this._custom !== null) {
+        return {
+          badInput: Boolean(native?.badInput),
+          customError: true,
+          patternMismatch: Boolean(native?.patternMismatch),
+          rangeOverflow: Boolean(native?.rangeOverflow),
+          rangeUnderflow: Boolean(native?.rangeUnderflow),
+          stepMismatch: Boolean(native?.stepMismatch),
+          tooLong: Boolean(native?.tooLong),
+          tooShort: Boolean(native?.tooShort),
+          typeMismatch: Boolean(native?.typeMismatch),
+          valueMissing: Boolean(native?.valueMissing),
+          valid: false,
+        };
+      }
+      return native;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Resolved validation message (custom error wins over native). */
+  get validationMessage(): string {
+    return this.message;
+  }
+
+  /** Whether this control participates in constraint validation. */
+  get willValidate(): boolean {
+    try {
+      return this._opts.internals()?.willValidate ?? false;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Return true if valid; false if a custom error or native violation exists. */
+  checkValidity(): boolean {
+    if (this._custom !== null) return false;
+    try {
+      const internals = this._opts.internals();
+      if (internals && typeof internals.checkValidity === 'function') {
+        return internals.checkValidity();
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  /** Mark touched so errors surface, then report constraint validity. */
+  reportValidity(): boolean {
+    this.markTouched();
+    if (this._custom !== null) return false;
+    try {
+      const internals = this._opts.internals();
+      if (internals && typeof internals.reportValidity === 'function') {
+        return internals.reportValidity();
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
   private _nativeMessage(): string {
     try {
       // Primary null-tolerance is the optional chain: below the ElementInternals

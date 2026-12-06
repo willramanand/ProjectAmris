@@ -126,6 +126,21 @@ windowed DOM, so assistive tech sees the true totals.
 > can be reported inconsistently as the user scrolls, an inherent trade-off of DOM
 > recycling. This is documented, not worked around.
 
+## IDE autocomplete (VS Code & JetBrains)
+
+Amris ships generated editor metadata in `dist/` alongside `custom-elements.json`:
+
+- **VS Code** — add to `.vscode/settings.json` for `<am-*>` tag/attribute and `--am-*` CSS token/`::part()` IntelliSense:
+
+```json
+{
+  "html.customData": ["./node_modules/@willramanand/amris/dist/vscode.html-custom-data.json"],
+  "css.customData": ["./node_modules/@willramanand/amris/dist/vscode.css-custom-data.json"]
+}
+```
+
+- **JetBrains IDEs (WebStorm, IntelliJ IDEA)** — picked up automatically via `"web-types"` in `package.json` (`@willramanand/amris/web-types.json`).
+
 ## See also
 
 - **[Theming guide](./theming.md)** — `--am-*` tokens, light/dark, brand overrides.

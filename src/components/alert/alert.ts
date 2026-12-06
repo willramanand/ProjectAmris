@@ -18,7 +18,7 @@ export type AlertVariant = 'info' | 'success' | 'warning' | 'danger' | 'neutral'
  *
  * @cssprop --am-alert-radius - Override border radius
  *
- * @fires am-close - Fires when the alert is dismissed
+ * @fires {CustomEvent<void>} am-close - Fires when the alert is dismissed
  *
  * @example
  * ```html
@@ -139,7 +139,7 @@ export class AmAlert extends LitElement {
         <div class="action" part="action">
           <slot name="action"></slot>
           ${this.closable
-            ? html`<button class="close-btn" aria-label="Close" @click=${this._close}>
+            ? html`<button type="button" class="close-btn" aria-label="Close" @click=${this._close}>
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
                   <path d="M11 3L3 11M3 3l8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>

@@ -15,8 +15,8 @@ import { FloatingPositionController } from '../../internal/controllers/floating-
  *
  * @csspart panel - The floating panel
  *
- * @fires am-open - Fires when the dropdown opens
- * @fires am-close - Fires when the dropdown closes
+ * @fires {CustomEvent<void>} am-open - Fires when the dropdown opens
+ * @fires {CustomEvent<void>} am-close - Fires when the dropdown closes
  *
  * @example
  * ```html
@@ -125,7 +125,9 @@ export class AmDropdown extends LitElement {
       } else {
         this._detachGlobalListeners();
         this._floatingController.stop();
-        this.dispatchEvent(new CustomEvent('am-close', { bubbles: true, composed: true }));
+        if (changed.get('open') === true) {
+          this.dispatchEvent(new CustomEvent('am-close', { bubbles: true, composed: true }));
+        }
       }
     }
   }

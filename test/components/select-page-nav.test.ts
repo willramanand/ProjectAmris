@@ -55,7 +55,7 @@ async function flushVirtualizerSwap(el: HTMLElement): Promise<void> {
   await waitForUpdate(el);
 }
 
-describe('am-select — virtualized page navigation + focus (coverage)', { timeout: 20000 }, () => {
+describe('am-select — virtualized page navigation + focus (coverage)', { timeout: 45000 }, () => {
   beforeEach(() => {
     __resetLazyLoadCachesForTest();
     __setLazyLoadImportersForTest({

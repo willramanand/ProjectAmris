@@ -189,7 +189,7 @@ Amris's public styling contract:
 - **Tokens** (`--am-*`) — re-theme colors, type, spacing, and motion across
   components (this page).
 - **`::part()`** — reach specific internal elements a component exposes (e.g.
-  `am-input::part(control)`) to adjust layout or add accents the tokens don't
+  `am-input::part(input)`) to adjust layout or add accents the tokens don't
   cover.
 - **Slots** — compose content into named regions (e.g. `<am-field>`'s `label`,
   `hint`, and `error` slots).

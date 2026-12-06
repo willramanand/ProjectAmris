@@ -9,7 +9,6 @@ export type SurfaceVariant = 'default' | 'raised' | 'sunken';
  * and shadow tokens. The building block for cards, panels, and regions.
  *
  * @slot - Default slot for content
- * @csspart surface - The surface container element
  *
  * @cssprop --am-surface-padding - Override padding (default: --am-space-6)
  * @cssprop --am-surface-radius - Override border radius (default: --am-radius-xl)

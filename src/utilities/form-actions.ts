@@ -30,7 +30,11 @@ export function requestAssociatedFormSubmit(
   }
 
   event?.preventDefault();
-  form.requestSubmit();
+  if (typeof form.requestSubmit === 'function') {
+    form.requestSubmit();
+  } else {
+    HTMLFormElement.prototype.requestSubmit.call(form);
+  }
   return true;
 }
 
@@ -40,6 +44,10 @@ export function resetAssociatedForm(host: HTMLElement, internals?: ElementIntern
     return false;
   }
 
-  form.reset();
+  if (typeof form.reset === 'function') {
+    form.reset();
+  } else {
+    HTMLFormElement.prototype.reset.call(form);
+  }
   return true;
 }

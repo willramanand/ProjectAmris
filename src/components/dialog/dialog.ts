@@ -18,13 +18,12 @@ export type DialogSize = 'sm' | 'md' | 'lg' | 'xl';
  * @csspart body - The body region
  * @csspart footer - The footer region
  * @csspart close - The close button
- * @csspart backdrop - The backdrop overlay
  *
  * @cssprop --am-dialog-radius - Override border radius
  * @cssprop --am-dialog-padding - Override content padding
  *
- * @fires am-open - Fires when the dialog opens
- * @fires am-close - Fires when the dialog closes
+ * @fires {CustomEvent<void>} am-open - Fires when the dialog opens
+ * @fires {CustomEvent<void>} am-close - Fires when the dialog closes
  *
  * @example
  * ```html
@@ -275,7 +274,7 @@ export class AmDialog extends LitElement {
             <slot name="header">${this.label}</slot>
           </h2>
           ${this.closable
-            ? html`<button class="close-btn" part="close" aria-label="Close dialog" @click=${() => { this.open = false; }}>
+            ? html`<button type="button" class="close-btn" part="close" aria-label="Close dialog" @click=${() => { this.open = false; }}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                   <path d="M12 4L4 12M4 4l8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>

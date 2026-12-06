@@ -23,8 +23,8 @@ const REQUIRED_MESSAGE = 'Please turn this on to continue.';
  * @csspart label - The label text
  * @csspart error - The validation error message region
  *
- * @fires input - Fires when toggled
- * @fires change - Fires when toggled
+ * @fires {Event} input - Fires when toggled
+ * @fires {Event} change - Fires when toggled
  *
  * @example
  * ```html
@@ -37,7 +37,21 @@ export class AmSwitch extends LitElement {
   static formAssociated = true;
 
   @property({ type: Boolean, reflect: true }) checked = false;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) loading = false;
   /** Marks the switch as required — must be on to satisfy form validation. */
   @property({ type: Boolean, reflect: true }) required = false;
@@ -98,7 +112,8 @@ export class AmSwitch extends LitElement {
         -webkit-tap-highlight-color: transparent;
       }
 
-      :host([disabled]) {
+      :host([disabled]),
+      :host(:disabled) {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;
@@ -177,6 +192,7 @@ export class AmSwitch extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         flex-basis: 100%;
         width: 100%;
         margin-top: var(--am-space-1);
@@ -207,6 +223,7 @@ export class AmSwitch extends LitElement {
           syncFormFallback(this, {
             name: this.name,
             value: this.value,
+            required: this.required,
             disabled: this.disabled,
           });
         } else {
@@ -274,8 +291,36 @@ export class AmSwitch extends LitElement {
    *
    * @param message - The error text to display, or `''` to clear to native.
    */
+  private _defaultChecked = false;
+  private _defaultCaptured = false;
+
   setCustomError(message: string): void {
     this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.checked = this._defaultChecked;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    this.checked = state === this.value || state === 'on';
   }
 
   private _handleBlur = (): void => {
@@ -300,6 +345,10 @@ export class AmSwitch extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultChecked = this.checked;
+    }
     this.addEventListener('click', this._toggle);
   }
 

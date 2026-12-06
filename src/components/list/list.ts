@@ -15,7 +15,7 @@ import { resetStyles } from '../../styles/reset.css.js';
  * @csspart content - The label + description wrapper
  * @csspart suffix - The trailing slot wrapper
  *
- * @fires am-select - Fires on click when interactive
+ * @fires {CustomEvent<{ item: AmListItem }>} am-select - Fires on click when interactive
  *
  * @example
  * ```html

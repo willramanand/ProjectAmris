@@ -18,11 +18,11 @@ import {
   ariaSetsize,
   scrollVirtualizerToIndex,
 } from '../../internal/helpers/virtualize-support.js';
+import { prefetchFloating } from '../../internal/helpers/lazy-floating.js';
 import {
-  prefetchFloating,
   loadVirtualizer,
   prefetchVirtualizer,
-} from '../../internal/helpers/lazy-load.js';
+} from '../../internal/helpers/lazy-virtualizer.js';
 
 export type SelectSize = 'sm' | 'md' | 'lg';
 
@@ -56,7 +56,7 @@ const VALUE_MISSING_MESSAGE = 'Please fill out this field.';
  *
  * @slot - Option label text
  *
- * @fires am-change - Fires on click with the option's value in `{ value }` detail (consumed by the parent am-select)
+ * @fires {CustomEvent<{ value: string }>} am-change - Fires on click with the option's value in `{ value }` detail (consumed by the parent am-select)
  *
  * @example
  * ```html
@@ -187,8 +187,8 @@ export class AmOption extends LitElement {
  * @csspart label - The floating label element
  * @csspart clear - The clear button
  *
- * @fires input - Fires when the selected value changes
- * @fires change - Fires when the selected value changes
+ * @fires {Event} input - Fires when the selected value changes
+ * @fires {Event} change - Fires when the selected value changes
  *
  * @example
  * ```html
@@ -216,7 +216,21 @@ export class AmSelect extends LitElement {
   @property() name = '';
 
   /** Whether the select is disabled. */
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
 
   /** Whether the select is read-only. */
   @property({ type: Boolean, reflect: true }) readonly = false;
@@ -241,7 +255,22 @@ export class AmSelect extends LitElement {
   @query('.listbox') private listboxEl!: HTMLElement;
 
   @queryAssignedElements({ selector: 'am-option' })
-  private _options!: AmOption[];
+  private _queriedOptions!: AmOption[];
+
+  private _cachedOptions: AmOption[] | null = null;
+  private _cachedOptionModel: SelectOptionModel[] | null = null;
+
+  private get _options(): AmOption[] {
+    if (this._cachedOptions !== null) return this._cachedOptions;
+    const queried = this._queriedOptions ?? [];
+    if (this.hasUpdated) this._cachedOptions = queried;
+    return queried;
+  }
+
+  private _invalidateOptionsCache(): void {
+    this._cachedOptions = null;
+    this._cachedOptionModel = null;
+  }
 
   /**
    * Attached form internals, or `null` below the ElementInternals floor where
@@ -336,6 +365,13 @@ export class AmSelect extends LitElement {
       }
 
       /* ---- Trigger (matches am-input wrapper styling) ---- */
+
+      .trigger-wrapper {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+      }
 
       .trigger {
         all: unset;
@@ -477,8 +513,17 @@ export class AmSelect extends LitElement {
 
       /* ---- Clear button ---- */
 
+      .trigger.has-clear {
+        padding-inline-end: 3.5rem;
+      }
+
       .clear-btn {
         all: unset;
+        position: absolute;
+        inset-inline-end: 2.25rem;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 1;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -578,6 +623,7 @@ export class AmSelect extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -601,8 +647,15 @@ export class AmSelect extends LitElement {
     return match ? (match.textContent?.trim() ?? this.value) : '';
   }
 
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     this.addEventListener('am-change', this._handleOptionSelect as EventListener);
   }
 
@@ -710,6 +763,36 @@ export class AmSelect extends LitElement {
     this._validation.setCustomError(message);
   }
 
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._close();
+    this._syncOptionSelected();
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      this._syncOptionSelected();
+    }
+  }
+
   private _syncOptionSelected() {
     const options = this._options ?? [];
     options.forEach(opt => {
@@ -772,11 +855,14 @@ export class AmSelect extends LitElement {
 
   /** Flattened, state-owned view of the slotted options (virtual path only). */
   private get _optionModel(): SelectOptionModel[] {
-    return (this._options ?? []).map(opt => ({
+    if (this._cachedOptionModel !== null) return this._cachedOptionModel;
+    const model = this._options.map(opt => ({
       value: opt.value,
       label: opt.textContent?.trim() ?? opt.value,
       disabled: opt.disabled,
     }));
+    if (this.hasUpdated) this._cachedOptionModel = model;
+    return model;
   }
 
   /** True once the option count crosses the virtualization threshold (D-06). */
@@ -1067,10 +1153,16 @@ export class AmSelect extends LitElement {
     // unwindowed repeat() so the popup is fully usable during the fetch gap.
     if (!this._virtualizerLoading) {
       this._virtualizerLoading = true;
-      void loadVirtualizer().then(m => {
-        this._virtualize = m.virtualize;
-        this.requestUpdate();
-      });
+      void loadVirtualizer()
+        .then(m => {
+          if (!this.isConnected) return;
+          this._virtualize = m.virtualize;
+          this.requestUpdate();
+        })
+        .catch(() => {
+          // Allow future retry if the transient chunk fetch failed (CR-01).
+          this._virtualizerLoading = false;
+        });
     }
     return repeat(
       model,
@@ -1090,6 +1182,7 @@ export class AmSelect extends LitElement {
   }
 
   private _handleSlotChange() {
+    this._invalidateOptionsCache();
     this._syncOptionSelected();
     this.requestUpdate();
   }
@@ -1109,37 +1202,43 @@ export class AmSelect extends LitElement {
       'trigger',
       hasLabel ? 'has-label' : '',
       floated ? 'floated' : '',
+      showClear ? 'has-clear' : '',
       this._focused ? 'focused' : '',
       this.invalid ? 'invalid' : '',
       this.disabled ? 'disabled' : '',
     ].filter(Boolean).join(' ');
 
     return html`
-      <button
-        class=${triggerClasses}
-        part="trigger"
-        type="button"
-        role="combobox"
-        aria-expanded=${String(this._open)}
-        aria-haspopup="listbox"
-        aria-label=${this.label || nothing}
-        aria-invalid=${this.invalid ? 'true' : nothing}
-        aria-describedby=${this._showError ? this._errorId : nothing}
-        ?disabled=${this.disabled}
-        @click=${this._handleTriggerClick}
-        @pointerenter=${this._handleTriggerIntent}
-        @focus=${this._handleFocus}
-        @blur=${this._handleBlur}
-        @keydown=${this._handleKeyDown}
-      >
-        <div class="input-group">
-          ${hasLabel
-            ? html`<span class="floating-label" part="label">${this.label}</span>`
-            : nothing}
-          <span class="display-value ${displayText ? '' : 'placeholder'}">
-            ${displayText || this.placeholder}
-          </span>
-        </div>
+      <div class="trigger-wrapper">
+        <button
+          class=${triggerClasses}
+          part="trigger"
+          type="button"
+          role="combobox"
+          aria-expanded=${String(this._open)}
+          aria-haspopup="listbox"
+          aria-label=${this.label || nothing}
+          aria-invalid=${this.invalid ? 'true' : nothing}
+          aria-describedby=${this._showError ? this._errorId : nothing}
+          ?disabled=${this.disabled}
+          @click=${this._handleTriggerClick}
+          @pointerenter=${this._handleTriggerIntent}
+          @focus=${this._handleFocus}
+          @blur=${this._handleBlur}
+          @keydown=${this._handleKeyDown}
+        >
+          <div class="input-group">
+            ${hasLabel
+              ? html`<span class="floating-label" part="label">${this.label}</span>`
+              : nothing}
+            <span class="display-value ${displayText ? '' : 'placeholder'}">
+              ${displayText || this.placeholder}
+            </span>
+          </div>
+          <svg class="chevron ${this._open ? 'open' : ''}" viewBox="0 0 16 16" fill="none">
+            <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
         ${showClear
           ? html`
               <button
@@ -1155,10 +1254,7 @@ export class AmSelect extends LitElement {
               </button>
             `
           : nothing}
-        <svg class="chevron ${this._open ? 'open' : ''}" viewBox="0 0 16 16" fill="none">
-          <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
+      </div>
 
       <div
         class="listbox ${this._open ? 'open' : ''}"

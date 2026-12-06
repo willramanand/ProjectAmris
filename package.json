@@ -1,6 +1,6 @@
 {
   "name": "@willramanand/amris",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Amris web component library.",
   "license": "MIT",
@@ -16,6 +16,7 @@
   "module": "./dist/amris.js",
   "types": "./dist/index.all.d.ts",
   "customElements": "dist/custom-elements.json",
+  "web-types": "./dist/web-types.json",
   "exports": {
     ".": {
       "types": "./dist/index.all.d.ts",
@@ -47,6 +48,9 @@
       "import": "./dist/utilities/*.js"
     },
     "./custom-elements.json": "./dist/custom-elements.json",
+    "./vscode.html-custom-data.json": "./dist/vscode.html-custom-data.json",
+    "./vscode.css-custom-data.json": "./dist/vscode.css-custom-data.json",
+    "./web-types.json": "./dist/web-types.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -63,17 +67,21 @@
   ],
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc && vite build && tsc -p tsconfig.types.json && npm run build:manifest && npm run build:contract-doc && npm run build:tokens-css",
+    "build": "vite build && tsc -p tsconfig.types.json && npm run build:manifest && npm run build:contract-doc && npm run build:tokens-css && npm run build:ide-data",
     "build:manifest": "cem analyze --config custom-elements-manifest.config.js",
     "build:contract-doc": "node scripts/build-contract-doc.mjs",
     "build:cost-cards": "node scripts/build-cost-cards.mjs",
     "build:tokens-css": "node scripts/build-tokens-css.mjs",
+    "build:ide-data": "node scripts/build-ide-data.mjs",
     "diff:surface": "node scripts/cem-diff.mjs api/custom-elements.baseline.json dist/custom-elements.json",
     "smoke": "node scripts/smoke-pack.mjs",
     "changeset": "changeset",
     "version": "changeset version",
     "release": "npm run build && changeset publish",
     "preview": "vite preview",
+    "lint": "biome lint src test scripts",
+    "format": "biome format --write src test scripts",
+    "check": "biome check src test scripts",
     "test": "vitest --project jsdom",
     "test:run": "vitest run",
     "test:coverage": "vitest run --project jsdom --coverage",
@@ -97,6 +105,7 @@
     "@lit/context": "^1.1.6"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@changesets/cli": "^2.6.0",
     "@custom-elements-manifest/analyzer": "^0.11.0",
     "@lit-labs/rollup-plugin-minify-html-literals": "^0.2.0",

@@ -11,6 +11,7 @@ import {
   warnBelowFloorOnce,
 } from '../../internal/helpers/form-participation.js';
 import { uniqueId } from '../../utilities/unique-id.js';
+import { prefetchFloating } from '../../internal/helpers/lazy-floating.js';
 import { clampDay, daysInMonth, formatDate, parseDate } from '../../internal/helpers/date-utils.js';
 import '../calendar/calendar.js';
 
@@ -32,9 +33,10 @@ const VALUE_MISSING_MESSAGE = 'Please fill out this field.';
  *
  * @csspart input - The date input container
  * @csspart calendar - The calendar dropdown
+ * @csspart error - The validation error message region
  *
- * @fires input - Fires when a date is selected
- * @fires change - Fires when a date is selected
+ * @fires {Event} input - Fires when a date is selected
+ * @fires {Event} change - Fires when a date is selected
  *
  * @example
  * ```html
@@ -52,7 +54,21 @@ export class AmDatePicker extends LitElement {
   @property() min = '';
   @property() max = '';
   @property({ reflect: true }) size: DatePickerSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) readonly = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property({ type: Boolean, reflect: true }) required = false;
@@ -103,6 +119,7 @@ export class AmDatePicker extends LitElement {
   @state() private _submitFailed = false;
   /** Tracks whether the reflected `invalid` attribute is owned by validation. */
   private _invalidFromValidation = false;
+  private _internalValueChange = false;
 
   /**
    * Dropdown positioning delegated to the shared controller. Options mirror the
@@ -130,7 +147,8 @@ export class AmDatePicker extends LitElement {
     resetStyles,
     css`
       :host { display: block; width: 100%; font-family: var(--am-font-sans); }
-      :host([disabled]) { pointer-events: none; }
+      :host([disabled]),
+      :host(:disabled) { pointer-events: none; }
 
       .wrapper {
         display: flex;
@@ -166,13 +184,29 @@ export class AmDatePicker extends LitElement {
         box-shadow: 0 0 0 var(--am-focus-ring-width) color-mix(in srgb, var(--am-danger) 25%, transparent);
       }
 
-      :host([disabled]) .wrapper { opacity: var(--am-disabled-opacity); }
+      :host([disabled]) .wrapper,
+      :host(:disabled) .wrapper { opacity: var(--am-disabled-opacity); }
 
       .calendar-icon {
+        all: unset;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         width: 1rem; height: 1rem;
         color: var(--am-text-tertiary);
         flex-shrink: 0;
         cursor: pointer;
+        border-radius: var(--am-radius-sm);
+      }
+
+      .calendar-icon:focus-visible {
+        outline: var(--am-focus-ring-width) solid var(--am-focus-ring);
+        outline-offset: var(--am-focus-ring-offset);
+      }
+
+      .calendar-icon svg {
+        width: 100%;
+        height: 100%;
       }
 
       .segments {
@@ -312,6 +346,7 @@ export class AmDatePicker extends LitElement {
       }
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -325,8 +360,15 @@ export class AmDatePicker extends LitElement {
     `,
   ];
 
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     this._parseValue();
   }
 
@@ -341,10 +383,14 @@ export class AmDatePicker extends LitElement {
     teardownFormFallback(this);
   }
 
-  protected updated(changed: PropertyValues) {
-    if (changed.has('value') && changed.get('value') !== undefined) {
+  protected willUpdate(changed: PropertyValues) {
+    if (changed.has('value') && !this._internalValueChange) {
       this._parseValue();
     }
+    this._internalValueChange = false;
+  }
+
+  protected updated(changed: PropertyValues) {
     this._internals?.setFormValue(this._hasValue ? this._formatValue() : '');
     // Below the ElementInternals floor (`_internals` is null), the value can only
     // reach an enclosing <form> via the opt-in Light-DOM hidden-input fallback
@@ -386,8 +432,21 @@ export class AmDatePicker extends LitElement {
   private _syncValidation(): void {
     const anchor = this.shadowRoot?.querySelector('.segment') as HTMLElement | null;
     if (anchor) {
+      const formatted = this._hasValue ? this._formatValue() : '';
       if (this.required && !this._hasValue) {
         this._internals?.setValidity({ valueMissing: true }, VALUE_MISSING_MESSAGE, anchor);
+      } else if (this._hasValue && this.min && formatted < this.min) {
+        this._internals?.setValidity(
+          { rangeUnderflow: true },
+          `Value must be ${this.min} or later.`,
+          anchor,
+        );
+      } else if (this._hasValue && this.max && formatted > this.max) {
+        this._internals?.setValidity(
+          { rangeOverflow: true },
+          `Value must be ${this.max} or earlier.`,
+          anchor,
+        );
       } else {
         this._internals?.setValidity({});
       }
@@ -433,6 +492,36 @@ export class AmDatePicker extends LitElement {
     this._validation.setCustomError(message);
   }
 
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._parseValue();
+    this._open = false;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      this._parseValue();
+    }
+  }
+
   private _handleOutsideClick = (e: MouseEvent) => {
     if (this._open && !e.composedPath().includes(this)) {
       this._open = false;
@@ -468,10 +557,15 @@ export class AmDatePicker extends LitElement {
   }
 
   private _emitChange() {
+    this._internalValueChange = true;
     this.value = this._formatValue();
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
+
+  private _handlePrefetch = () => {
+    prefetchFloating();
+  };
 
   /* ---- Segment navigation ---- */
 
@@ -701,15 +795,20 @@ export class AmDatePicker extends LitElement {
     ].filter(Boolean).join(' ');
 
     return html`
-      <div class="${wrapperClasses}" part="input" @click=${this._handleWrapperClick}>
-        <svg class="calendar-icon" viewBox="0 0 16 16" fill="none" @click=${this._toggleCalendar}>
-          <rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/>
-          <path d="M2 7h12M5 1v3M11 1v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        </svg>
+      <div class="${wrapperClasses}" part="input" @click=${this._handleWrapperClick}
+        @pointerenter=${this._handlePrefetch} @focusin=${this._handlePrefetch}>
+        <button type="button" class="calendar-icon" aria-label="Toggle calendar"
+          aria-expanded=${String(this._open)} ?disabled=${this.disabled}
+          @click=${this._toggleCalendar}>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M2 7h12M5 1v3M11 1v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
         <div class="field-group">
           ${hasLabel ? html`<span class="floating-label">${this.label}</span>` : nothing}
           <div class="segments">
-          <button class="segment seg-year ${this._activeSegment === 'year' ? (this._isEditing('year') ? 'editing' : 'active') : ''}"
+          <button type="button" class="segment seg-year ${this._activeSegment === 'year' ? (this._isEditing('year') ? 'editing' : 'active') : ''}"
             data-segment="year"
             aria-label="Year — type digits or use arrow keys"
             aria-invalid=${this.invalid ? 'true' : nothing}
@@ -720,7 +819,7 @@ export class AmDatePicker extends LitElement {
             ${this._renderSegmentContent('year')}
           </button>
           <span class="separator">-</span>
-          <button class="segment seg-month ${this._activeSegment === 'month' ? (this._isEditing('month') ? 'editing' : 'active') : ''}"
+          <button type="button" class="segment seg-month ${this._activeSegment === 'month' ? (this._isEditing('month') ? 'editing' : 'active') : ''}"
             data-segment="month"
             aria-label="Month — type digits or use arrow keys"
             aria-invalid=${this.invalid ? 'true' : nothing}
@@ -731,7 +830,7 @@ export class AmDatePicker extends LitElement {
             ${this._renderSegmentContent('month')}
           </button>
           <span class="separator">-</span>
-          <button class="segment seg-day ${this._activeSegment === 'day' ? (this._isEditing('day') ? 'editing' : 'active') : ''}"
+          <button type="button" class="segment seg-day ${this._activeSegment === 'day' ? (this._isEditing('day') ? 'editing' : 'active') : ''}"
             data-segment="day"
             aria-label="Day — type digits or use arrow keys"
             aria-invalid=${this.invalid ? 'true' : nothing}

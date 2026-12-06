@@ -1,6 +1,8 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { resetStyles, focusRingStyles } from '../../styles/reset.css.js';
+import { requestAssociatedFormSubmit, resetAssociatedForm } from '../../utilities/form-actions.js';
+import { attachInternalsSafe } from '../../internal/helpers/attach-internals-safe.js';
 
 export type IconButtonVariant =
   | 'primary'
@@ -28,14 +30,51 @@ export type IconButtonSize = 'sm' | 'md' | 'lg';
  */
 @customElement('am-icon-button')
 export class AmIconButton extends LitElement {
+  static formAssociated = true;
+
   @property({ reflect: true }) variant: IconButtonVariant = 'ghost';
   @property({ reflect: true }) size: IconButtonSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) loading = false;
   @property() type: 'button' | 'submit' | 'reset' = 'button';
+  @property() name = '';
+  @property() value = '';
 
   /** Required accessible label for the icon-only button. */
   @property() label = '';
+
+  private _internals: ElementInternals | null;
+
+  constructor() {
+    super();
+    this._internals = attachInternalsSafe(this);
+  }
+
+  /** The form this icon button is associated with, if any. */
+  get form(): HTMLFormElement | null {
+    return this._internals?.form ?? null;
+  }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
 
   static styles = [
     resetStyles,
@@ -95,7 +134,8 @@ export class AmIconButton extends LitElement {
       :host([variant='danger']) button:active { transform: scale(0.92); }
 
       /* Disabled */
-      :host([disabled]) button { opacity: var(--am-disabled-opacity); cursor: not-allowed; pointer-events: none; }
+      :host([disabled]) button,
+      :host(:disabled) button { opacity: var(--am-disabled-opacity); cursor: not-allowed; pointer-events: none; }
 
       /* Loading */
       :host([loading]) button { cursor: wait; pointer-events: none; }
@@ -130,6 +170,25 @@ export class AmIconButton extends LitElement {
     }
   }
 
+  private _handleClick(event: MouseEvent) {
+    if (this.disabled || this.loading) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (this.type === 'submit') {
+      requestAssociatedFormSubmit(this, {
+        event,
+        internals: this._internals,
+        disabled: this.disabled || this.loading,
+      });
+      return;
+    } else if (this.type === 'reset') {
+      event.preventDefault();
+      resetAssociatedForm(this, this._internals);
+    }
+  }
+
   render() {
     return html`
       <button
@@ -138,6 +197,7 @@ export class AmIconButton extends LitElement {
         ?disabled=${this.disabled}
         aria-label=${this.label || nothing}
         aria-busy=${this.loading ? 'true' : nothing}
+        @click=${this._handleClick}
       >
         ${this.loading
           ? html`<span class="loading-spinner" aria-hidden="true"></span>`

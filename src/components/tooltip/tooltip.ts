@@ -3,7 +3,8 @@ import { customElement, property, query } from 'lit/decorators.js';
 import type { Placement } from '@floating-ui/dom';
 import { resetStyles } from '../../styles/reset.css.js';
 import { FloatingPositionController } from '../../internal/controllers/floating-position.js';
-import { prefetchFloating } from '../../internal/helpers/lazy-load.js';
+import { prefetchFloating } from '../../internal/helpers/lazy-floating.js';
+import { uniqueId } from '../../utilities/unique-id.js';
 
 /**
  * Tooltip — a floating label that appears on hover/focus.
@@ -44,6 +45,9 @@ export class AmTooltip extends LitElement {
 
   private _showTimer?: ReturnType<typeof setTimeout>;
   private _hideTimer?: ReturnType<typeof setTimeout>;
+  private readonly _tooltipId = uniqueId('am-tooltip');
+  private _describedEl: HTMLElement | null = null;
+  private _keyListenerAttached = false;
 
   /**
    * Floating positioning delegated to the shared controller (PERF-04). Options
@@ -127,8 +131,64 @@ export class AmTooltip extends LitElement {
     super.disconnectedCallback();
     clearTimeout(this._showTimer);
     clearTimeout(this._hideTimer);
+    this._hide();
     // The floating autoUpdate teardown is mirrored in the controller's
     // hostDisconnected (invoked during super.disconnectedCallback above).
+  }
+
+  private _attachDescribedBy() {
+    const target = this.firstElementChild as HTMLElement | null;
+    if (!target || target === this._describedEl) return;
+    this._detachDescribedBy();
+    const existing = target.getAttribute('aria-describedby') ?? '';
+    const tokens = existing.split(/\s+/).filter(Boolean);
+    if (!tokens.includes(this._tooltipId)) {
+      tokens.push(this._tooltipId);
+      target.setAttribute('aria-describedby', tokens.join(' '));
+    }
+    this._describedEl = target;
+  }
+
+  private _detachDescribedBy() {
+    if (!this._describedEl) return;
+    const existing = this._describedEl.getAttribute('aria-describedby') ?? '';
+    const remaining = existing
+      .split(/\s+/)
+      .filter((t) => t && t !== this._tooltipId);
+    if (remaining.length > 0) {
+      this._describedEl.setAttribute('aria-describedby', remaining.join(' '));
+    } else {
+      this._describedEl.removeAttribute('aria-describedby');
+    }
+    this._describedEl = null;
+  }
+
+  private _handleKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      clearTimeout(this._showTimer);
+      clearTimeout(this._hideTimer);
+      this._hide();
+    }
+  };
+
+  private _show() {
+    this.setAttribute('visible', '');
+    this._attachDescribedBy();
+    if (!this._keyListenerAttached) {
+      this._keyListenerAttached = true;
+      document.addEventListener('keydown', this._handleKeydown);
+    }
+    this._floatingController.start();
+  }
+
+  private _hide() {
+    this.removeAttribute('visible');
+    this._detachDescribedBy();
+    if (this._keyListenerAttached) {
+      this._keyListenerAttached = false;
+      document.removeEventListener('keydown', this._handleKeydown);
+    }
+    this._floatingController.stop();
   }
 
   private _handleEnter = () => {
@@ -139,18 +199,14 @@ export class AmTooltip extends LitElement {
     prefetchFloating();
     clearTimeout(this._hideTimer);
     this._showTimer = setTimeout(() => {
-      this.setAttribute('visible', '');
-      this.requestUpdate();
-      this._floatingController.start();
+      this._show();
     }, this.delay);
   };
 
   private _handleLeave = () => {
     clearTimeout(this._showTimer);
     this._hideTimer = setTimeout(() => {
-      this.removeAttribute('visible');
-      this.requestUpdate();
-      this._floatingController.stop();
+      this._hide();
     }, 100);
   };
 
@@ -167,7 +223,7 @@ export class AmTooltip extends LitElement {
       </div>
       ${this.content
         ? html`
-            <div class="tooltip" part="tooltip" role="tooltip">
+            <div id=${this._tooltipId} class="tooltip" part="tooltip" role="tooltip">
               ${this.content}
               <div class="arrow" part="arrow"></div>
             </div>

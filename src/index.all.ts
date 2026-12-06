@@ -1,6 +1,9 @@
 // Tokens
 export { primitiveTokens, semanticTokens, darkTokens } from './tokens/index.js';
 
+// Events (type-only GlobalEventHandlersEventMap augmentation)
+export type * from './events.js';
+
 // Styles
 export { resetStyles, focusRingStyles } from './styles/reset.css.js';
 export { squircleCorners } from './styles/corners.css.js';

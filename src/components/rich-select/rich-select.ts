@@ -11,7 +11,7 @@ import {
   teardownFormFallback,
   warnBelowFloorOnce,
 } from '../../internal/helpers/form-participation.js';
-import { prefetchFloating } from '../../internal/helpers/lazy-load.js';
+import { prefetchFloating } from '../../internal/helpers/lazy-floating.js';
 import { uniqueId } from '../../utilities/unique-id.js';
 
 export type RichSelectSize = 'sm' | 'md' | 'lg';
@@ -41,9 +41,10 @@ export interface RichOption {
  *
  * @csspart trigger - The select trigger button
  * @csspart listbox - The dropdown panel
+ * @csspart error - The validation error message region
  *
- * @fires input - Fires on selection
- * @fires change - Fires on selection
+ * @fires {Event} input - Fires on selection
+ * @fires {Event} change - Fires on selection
  *
  * @example
  * ```html
@@ -62,7 +63,21 @@ export class AmRichSelect extends LitElement {
   @property() placeholder = 'Select…';
   @property() name = '';
   @property({ reflect: true }) size: RichSelectSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property({ type: Boolean, reflect: true }) required = false;
   @property({ type: Boolean }) searchable = false;
@@ -195,7 +210,8 @@ export class AmRichSelect extends LitElement {
       }
 
       .trigger.invalid { border-color: var(--am-danger); }
-      :host([disabled]) .trigger { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
+      :host([disabled]) .trigger,
+      :host(:disabled) .trigger { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
 
       .selected-display {
         flex: 1;
@@ -327,6 +343,7 @@ export class AmRichSelect extends LitElement {
       }
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -339,8 +356,15 @@ export class AmRichSelect extends LitElement {
     `,
   ];
 
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     document.addEventListener('click', this._handleOutsideClick);
   }
 
@@ -441,6 +465,34 @@ export class AmRichSelect extends LitElement {
     this._validation.setCustomError(message);
   }
 
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._close();
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+    }
+  }
+
   private _handleOutsideClick = (e: MouseEvent) => {
     if (this._open && !e.composedPath().includes(this)) {
       this._close();
@@ -500,8 +552,29 @@ export class AmRichSelect extends LitElement {
     this._highlightedIndex = -1;
   }
 
+  private _partitionedOptions(): { ungrouped: RichOption[]; groups: Map<string, RichOption[]>; ordered: RichOption[] } {
+    const filtered = this._filteredOptions;
+    const groups = new Map<string, RichOption[]>();
+    const ungrouped: RichOption[] = [];
+    for (const opt of filtered) {
+      if (opt.group) {
+        let arr = groups.get(opt.group);
+        if (!arr) {
+          arr = [];
+          groups.set(opt.group, arr);
+        }
+        arr.push(opt);
+      } else {
+        ungrouped.push(opt);
+      }
+    }
+    const ordered: RichOption[] = [...ungrouped];
+    for (const opts of groups.values()) ordered.push(...opts);
+    return { ungrouped, groups, ordered };
+  }
+
   private _handleKeydown(e: KeyboardEvent) {
-    const options = this._filteredOptions.filter(o => !o.disabled);
+    const options = this._partitionedOptions().ordered.filter(o => !o.disabled);
 
     switch (e.key) {
       case 'ArrowDown':
@@ -516,7 +589,8 @@ export class AmRichSelect extends LitElement {
       case 'Enter':
         e.preventDefault();
         if (this._open && this._highlightedIndex >= 0) {
-          this._select(options[this._highlightedIndex]);
+          const target = options[this._highlightedIndex];
+          if (target) this._select(target);
         } else {
           this._toggleOpen();
         }
@@ -528,28 +602,20 @@ export class AmRichSelect extends LitElement {
   }
 
   private _renderOptions() {
-    const filtered = this._filteredOptions;
-    if (filtered.length === 0) return html`<div class="empty">No options</div>`;
+    const { ungrouped, groups, ordered } = this._partitionedOptions();
+    if (ordered.length === 0) return html`<div class="empty">No options</div>`;
 
-    // Group support
-    const groups = new Map<string, RichOption[]>();
-    const ungrouped: RichOption[] = [];
-    for (const opt of filtered) {
-      if (opt.group) {
-        if (!groups.has(opt.group)) groups.set(opt.group, []);
-        groups.get(opt.group)!.push(opt);
-      } else {
-        ungrouped.push(opt);
-      }
-    }
+    const enabled = ordered.filter(o => !o.disabled);
+    const highlightedOption =
+      this._highlightedIndex >= 0 ? enabled[this._highlightedIndex] : undefined;
 
-    let flatIndex = 0;
     const renderOption = (opt: RichOption) => {
-      const idx = flatIndex++;
       const selected = opt.value === this.value;
+      const isHighlighted = opt === highlightedOption;
       return html`
-        <div class="option ${selected ? 'selected' : ''} ${idx === this._highlightedIndex ? 'highlighted' : ''} ${opt.disabled ? 'disabled' : ''}"
+        <div class="option ${selected ? 'selected' : ''} ${isHighlighted ? 'highlighted' : ''} ${opt.disabled ? 'disabled' : ''}"
           role="option" aria-selected=${selected ? 'true' : 'false'}
+          aria-disabled=${opt.disabled ? 'true' : nothing}
           @click=${() => this._select(opt)}>
           ${opt.icon ? html`<span class="option-icon">${opt.icon}</span>` : nothing}
           <div class="option-content">

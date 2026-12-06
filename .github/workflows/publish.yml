@@ -38,8 +38,8 @@ jobs:
       - name: Test (jsdom + coverage gate)
         run: npx vitest run --project jsdom --coverage
 
-      - name: Install Chromium
-        run: npx playwright install chromium
+      - name: Install Chromium + WebKit + Firefox
+        run: npx playwright install --with-deps chromium webkit firefox
 
       - name: Browser lane (real ElementInternals + in-browser axe)
         run: npm run test:browser

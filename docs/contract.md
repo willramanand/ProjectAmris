@@ -30,7 +30,7 @@ truth for the numbers and names on this page.
 | Global `--am-*` tokens (src/tokens/{primitives,semantic,dark}.css.ts) | **212** |
 | Per-component `--am-*` tokens (CEM `@cssprop`) | **54** |
 | Slots (unique names) | **21** |
-| `::part()` names (unique) | **77** |
+| `::part()` names (unique) | **72** |
 
 ## Global `--am-*` tokens
 
@@ -94,9 +94,11 @@ composition. Project content into a component with `slot="<name>"`.
 | `am-badge` | (default), prefix |
 | `am-breadcrumb` | (default) |
 | `am-breadcrumb-item` | (default) |
+| `am-button` | (default), prefix, suffix |
 | `am-button-group` | (default) |
 | `am-card` | (default), footer, header |
 | `am-checkbox` | (default) |
+| `am-combobox` | (default) |
 | `am-context-menu` | (default), menu |
 | `am-dialog` | (default), footer, header |
 | `am-drawer` | (default), footer, header |
@@ -148,7 +150,7 @@ composition. Project content into a component with `slot="<name>"`.
 
 ## `::part()` names (`@csspart`)
 
-The 77 unique `::part()` names exposed for external styling. Target
+The 72 unique `::part()` names exposed for external styling. Target
 them from outside the Shadow DOM with `am-component::part(<name>) { … }`.
 
 | Component | Parts |
@@ -160,22 +162,23 @@ them from outside the Shadow DOM with `am-component::part(<name>) { … }`.
 | `am-badge` | badge, remove |
 | `am-breadcrumb` | nav |
 | `am-breadcrumb-item` | link, separator |
+| `am-button` | button, label |
 | `am-button-group` | group |
 | `am-calendar` | day, grid, header |
 | `am-card` | body, card, footer, header |
 | `am-checkbox` | control, error, label |
 | `am-color-picker` | error, panel, swatch |
-| `am-combobox` | input, label, listbox |
+| `am-combobox` | error, input, label, listbox |
 | `am-command-palette` | dialog, input, item, list |
 | `am-context-menu` | panel |
 | `am-data-grid` | body, cell, header, header-cell, row, table |
-| `am-date-picker` | calendar, input |
-| `am-dialog` | backdrop, body, close, dialog, footer, header |
+| `am-date-picker` | calendar, error, input |
+| `am-dialog` | body, close, dialog, footer, header |
 | `am-drawer` | body, close, dialog, footer, header |
 | `am-dropdown` | panel |
 | `am-empty-state` | action, body, container, heading, icon |
 | `am-field` | field |
-| `am-file-upload` | dropzone, file-list |
+| `am-file-upload` | dropzone, error, file-list |
 | `am-icon` | svg |
 | `am-icon-button` | button |
 | `am-input` | clear, error, input, label, wrapper |
@@ -191,24 +194,21 @@ them from outside the Shadow DOM with `am-component::part(<name>) { … }`.
 | `am-progress` | fill, track |
 | `am-progress-ring` | fill, track |
 | `am-radio` | control, label |
-| `am-rich-select` | listbox, trigger |
-| `am-search-field` | clear, input, wrapper |
+| `am-rich-select` | error, listbox, trigger |
+| `am-search-field` | clear, error, input, wrapper |
 | `am-select` | clear, label, listbox, trigger |
 | `am-side-nav` | nav |
 | `am-side-nav-item` | item |
-| `am-skeleton` | skeleton |
 | `am-slider` | error, input |
 | `am-split-view` | divider, end, start |
-| `am-stack` | stack |
-| `am-stat` | description, label, stat, trend, value |
+| `am-stat` | description, label, stat, value |
 | `am-status-dot` | dot, label |
-| `am-surface` | surface |
 | `am-switch` | error, label, thumb, track |
 | `am-tab` | tab |
 | `am-table` | table |
 | `am-tabs` | nav |
 | `am-textarea` | clear, error, label, textarea, wrapper |
-| `am-time-picker` | input |
+| `am-time-picker` | error, input |
 | `am-timeline-item` | content, dot, item |
 | `am-toast` | toast |
 | `am-tooltip` | arrow, tooltip |

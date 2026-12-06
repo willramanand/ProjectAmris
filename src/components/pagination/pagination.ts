@@ -13,7 +13,7 @@ import { resetStyles } from '../../styles/reset.css.js';
  * @csspart active - The active page button
  * @csspart ellipsis - The ellipsis span
  *
- * @fires am-change - Fires when the page changes with `{ page }` detail
+ * @fires {CustomEvent<{ page: number }>} am-change - Fires when the page changes with `{ page }` detail
  *
  * @example
  * ```html
@@ -191,6 +191,7 @@ export class AmPagination extends LitElement {
     return html`
       <nav part="nav">
         <button
+          type="button"
           part="button"
           aria-label="Previous page"
           ?disabled=${current <= 1}
@@ -205,6 +206,7 @@ export class AmPagination extends LitElement {
           p === 'ellipsis'
             ? html`<span class="ellipsis" part="ellipsis" aria-hidden="true">&hellip;</span>`
             : html`<button
+                type="button"
                 part=${p === current ? 'button active' : 'button'}
                 aria-current=${p === current ? 'page' : nothing}
                 @click=${() => this._setPage(p)}
@@ -212,6 +214,7 @@ export class AmPagination extends LitElement {
         )}
 
         <button
+          type="button"
           part="button"
           aria-label="Next page"
           ?disabled=${current >= this.total}
@@ -231,6 +234,7 @@ export class AmPagination extends LitElement {
     return html`
       <nav part="nav">
         <button
+          type="button"
           part="button"
           aria-label="First page"
           ?disabled=${current <= 1}
@@ -242,6 +246,7 @@ export class AmPagination extends LitElement {
           </svg>
         </button>
         <button
+          type="button"
           part="button"
           aria-label="Previous page"
           ?disabled=${current <= 1}
@@ -257,6 +262,7 @@ export class AmPagination extends LitElement {
         </span>
 
         <button
+          type="button"
           part="button"
           aria-label="Next page"
           ?disabled=${current >= this.total}
@@ -267,6 +273,7 @@ export class AmPagination extends LitElement {
           </svg>
         </button>
         <button
+          type="button"
           part="button"
           aria-label="Last page"
           ?disabled=${current >= this.total}

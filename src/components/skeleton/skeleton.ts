@@ -8,8 +8,6 @@ export type SkeletonVariant = 'text' | 'circular' | 'rectangular';
  *
  * Renders a pulsing placeholder shape while content loads.
  *
- * @csspart skeleton - The skeleton element
- *
  * @cssprop --am-skeleton-radius - Override border radius
  * @cssprop --am-skeleton-color - Override base color
  * @cssprop --am-skeleton-highlight - Override shimmer highlight color

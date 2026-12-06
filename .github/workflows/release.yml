@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      pull-requests: write
     steps:
       # Check out the exact commit that passed CI (workflow_run defaults to the
       # default-branch HEAD otherwise). fetch-depth: 0 so changesets can read tags.

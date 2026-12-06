@@ -1,5 +1,40 @@
 # @willramanand/amris
 
+## 1.1.0
+
+### Minor Changes
+
+- d8b2ef1: Add the opt-in `@willramanand/amris/compat-forms` side-effect subpath.
+
+  Importing it once at app init enables a hidden-input Light-DOM form-participation
+  fallback strictly below the ElementInternals form-association floor (e.g. Safari
+  < 16.4), restoring native `<form>` submission and native `required`/`pattern`
+  constraint validation for Amris form controls on engines without
+  `ElementInternals`.
+
+  The fallback is XOR-gated with ElementInternals — never both channels, so no
+  double-submit — and is a no-op at or above the floor (ElementInternals wins). It
+  is entirely opt-in: nothing activates unless the consumer imports the subpath.
+  This adds no change to the frozen public CEM surface — component
+  props/events/slots/parts and design tokens are unchanged; the subpath registers
+  no custom element.
+
+- Wave 1 standalone hardening:
+
+  - **Bundle & Runtime Performance**: Split `lazy-load` into `lazy-floating` and `lazy-virtualizer` to eliminate cross-contaminated chunks on overlays and `data-grid`; minified `dist/styles/tokens.css`; eliminated `color-picker` global pointermove/resize/double-render drag churn; cached `select` slotted option lookups; replaced `table` light-DOM `<style>` injection with a single shared stylesheet; moved `data-grid` sorting to a shared `Intl.Collator` and CSS variable column template; memoized `calendar` day grids.
+  - **Event, Form & SSR Reliability**: Re-dispatch `change` events (`bubbles: true, composed: true`) on `input`, `textarea`, `slider`, `search-field`, and `number-field`; fixed `number-field` mid-keystroke clamping, `time-picker` empty `'00:00'` submission, `dropdown`/`popover` initial-mount `am-close`, `rich-select` grouped/disabled keyboard indexing, and SSR `capabilities` global checks.
+  - **Accessibility & Contrast**: Fixed dark-mode `--am-primary-text` contrast (WCAG AA), added `color-scheme: light` to semantic tokens, wired `tooltip` `aria-describedby` + Escape dismissal, removed nested buttons in `select`, made `color-picker` and `date-picker` triggers keyboard-focusable `<button>` elements, added `inert` on collapsed `accordion` panels, and added `type="button"` on non-submit shadow buttons.
+  - **Public Contract & Packaging**: Excluded Storybook and internal modules from CEM and emitted `.d.ts`, updated CEM slot/part annotations (`am-button`, `am-combobox`, `am-date-picker`, `am-rich-select`, `am-time-picker`) and removed non-existent ghost `@csspart` tags.
+
+- Wave 2 standalone DX, IDE metadata, form lifecycle, and repository polish:
+
+  - **Typed events**: Added `src/events.ts` with `Am*Detail` / `Am*Event` interfaces and `GlobalEventHandlersEventMap` augmentation (re-exported from `src/index.ts` and `src/index.all.ts`), plus typed `@fires` JSDoc annotations across all event-emitting components.
+  - **IDE metadata**: Added `scripts/build-ide-data.mjs` to generate `dist/vscode.html-custom-data.json`, `dist/vscode.css-custom-data.json`, and `dist/web-types.json`, exposed via `package.json` `exports` and `web-types`.
+  - **Complete FACE lifecycle & Constraint Validation API**: Implemented `formResetCallback`, `formDisabledCallback`, `formStateRestoreCallback`, `form`, `validity`, `validationMessage`, `willValidate`, `checkValidity()`, `reportValidity()`, and `setCustomValidity()` across form controls (plus `formDisabledCallback` on `am-button` and `am-radio`).
+  - **Form-associated upgrades**: Upgraded `am-search-field`, `am-file-upload` (also adding keyboard dropzone activation, drop `accept` filtering, and item IDs on `am-files-selected`), and `am-icon-button` (with form submit/reset participation) to `static formAssociated = true`.
+  - **Field DX**: Improved `<am-field>` observer re-attachment on reconnect, duplicate error suppression when `<slot name="error">` is slotted, and automatic `<am-label>` to control association.
+  - **Repo hygiene & linting**: Added `@biomejs/biome` (`npm run lint`, CI lint step), root `LICENSE` (MIT), and `CONTRIBUTING.md`, and removed stale root scratchpad files.
+
 ## 1.0.0
 
 ### Major Changes

@@ -37,6 +37,7 @@ let _supportsHas: boolean | undefined;
  */
 export function hasFormAssociation(): boolean {
   return (_formAssociation ??=
+    typeof HTMLElement !== 'undefined' &&
     typeof HTMLElement.prototype.attachInternals === 'function' &&
     typeof globalThis.ElementInternals !== 'undefined' &&
     'setFormValue' in globalThis.ElementInternals.prototype);
@@ -59,7 +60,8 @@ export function hasAriaReflection(): boolean {
  * injection when absent.
  */
 export function hasAdoptedStyleSheets(): boolean {
-  return (_adoptedStyleSheets ??= 'adoptedStyleSheets' in Document.prototype);
+  return (_adoptedStyleSheets ??=
+    typeof Document !== 'undefined' && 'adoptedStyleSheets' in Document.prototype);
 }
 
 /**

@@ -30,9 +30,9 @@ export type InputSize = 'sm' | 'md' | 'lg';
  *
  * @cssprop --am-input-radius - Override border radius
  *
- * @fires input - Fires on input
- * @fires change - Fires on change
- * @fires am-clear - Fires when the clear button is clicked
+ * @fires {Event} input - Fires on input
+ * @fires {Event} change - Fires on change
+ * @fires {CustomEvent<void>} am-clear - Fires when the clear button is clicked
  *
  * @example
  * ```html
@@ -52,7 +52,21 @@ export class AmInput extends LitElement {
   @property() placeholder = '';
   @property() name = '';
   @property({ reflect: true }) size: InputSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) readonly = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property({ type: Boolean, reflect: true }) required = false;
@@ -236,6 +250,7 @@ export class AmInput extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -287,9 +302,19 @@ export class AmInput extends LitElement {
   ];
 
   @state() private _focused = false;
+  private _defaultValue = '';
+  private _defaultCaptured = false;
 
   private get _floated(): boolean {
     return this._focused || this.value.length > 0;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
   }
 
   protected updated(changed: PropertyValues) {
@@ -404,6 +429,35 @@ export class AmInput extends LitElement {
     this._validation.setCustomError(message); // requests update -> willUpdate reflects
   }
 
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    if (this.inputEl) this.inputEl.value = this._defaultValue;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      if (this.inputEl) this.inputEl.value = state;
+    }
+  }
+
   private _handleInput(e: Event) {
     const input = e.target as HTMLInputElement;
     this.value = input.value;
@@ -411,6 +465,8 @@ export class AmInput extends LitElement {
 
   private _handleChange(e: Event) {
     this.value = (e.target as HTMLInputElement).value;
+    // Native <input> change events are composed: false and stop at the shadow boundary.
+    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
   private _handleFocus() { this._focused = true; }

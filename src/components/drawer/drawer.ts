@@ -23,8 +23,8 @@ export type DrawerSize = 'sm' | 'md' | 'lg';
  *
  * @cssprop --am-drawer-size - Override width (start/end) or height (top/bottom)
  *
- * @fires am-open - Fires when the drawer opens
- * @fires am-close - Fires when the drawer closes
+ * @fires {CustomEvent<void>} am-open - Fires when the drawer opens
+ * @fires {CustomEvent<void>} am-close - Fires when the drawer closes
  *
  * @example
  * ```html
@@ -261,7 +261,7 @@ export class AmDrawer extends LitElement {
             <slot name="header">${this.label}</slot>
           </h2>
           ${this.closable
-            ? html`<button class="close-btn" part="close" aria-label="Close drawer" @click=${() => { this.open = false; }}>
+            ? html`<button type="button" class="close-btn" part="close" aria-label="Close drawer" @click=${() => { this.open = false; }}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                   <path d="M12 4L4 12M4 4l8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>

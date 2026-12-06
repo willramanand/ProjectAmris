@@ -17,9 +17,9 @@ import { uniqueId } from '../../utilities/unique-id.js';
  * @csspart cell - Individual input cells
  * @csspart error - The validation error message region
  *
- * @fires input - Fires when the value changes
- * @fires change - Fires when the value changes
- * @fires am-complete - Fires when all cells are filled
+ * @fires {Event} input - Fires when the value changes
+ * @fires {Event} change - Fires when the value changes
+ * @fires {CustomEvent<{ value: string }>} am-complete - Fires when all cells are filled
  *
  * @example
  * ```html
@@ -38,7 +38,21 @@ export class AmInputOtp extends LitElement {
   @property() type: 'numeric' | 'alphanumeric' = 'numeric';
 
   @property() name = '';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) invalid = false;
   /** Marks the aggregate OTP value as required for constraint validation. */
   @property({ type: Boolean, reflect: true }) required = false;
@@ -136,11 +150,13 @@ export class AmInputOtp extends LitElement {
         box-shadow: 0 0 0 var(--am-focus-ring-width) color-mix(in srgb, var(--am-danger) 25%, transparent);
       }
 
-      :host([disabled]) input { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
+      :host([disabled]) input,
+      :host(:disabled) input { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
 
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -246,6 +262,35 @@ export class AmInputOtp extends LitElement {
    */
   setCustomError(message: string): void {
     this._validation.setCustomError(message); // requests update -> willUpdate reflects
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this._values = Array(this.length).fill('');
+    this._inputs?.forEach((inp) => { inp.value = ''; });
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this._values = Array.from({ length: this.length }, (_, i) => state[i] ?? '');
+      this._inputs?.forEach((inp, i) => { inp.value = this._values[i] ?? ''; });
+    }
   }
 
   /**

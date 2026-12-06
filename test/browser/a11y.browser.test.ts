@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { checkA11y, formatViolations } from '../a11y-helper';
 import { fixture, waitForUpdate } from '../helpers';
 
-// Representative set spanning a form control, an overlay, and a colored display
-// component — enough to prove the in-browser axe lane exercises color-contrast
-// and region against real Chromium computed styles (TEST-08, OQ-2).
+// Representative set spanning a form control, an overlay, and colored display
+// surfaces wrapped in <am-theme-provider> so Chromium axe evaluates real
+// light and dark design-token computed contrast.
+import '../../src/components/theme-provider/theme-provider';
 import '../../src/components/button/button';
 import '../../src/components/input/input';
 import '../../src/components/badge/badge';
@@ -22,32 +23,78 @@ async function expectNoViolations(element: HTMLElement) {
   expect(violations, formatViolations(violations)).toHaveLength(0);
 }
 
-describe('a11y (real browser, color-contrast + region enabled)', () => {
+async function themedFixture(theme: 'light' | 'dark', markup: string): Promise<HTMLElement> {
+  const provider = await fixture(
+    `<am-theme-provider theme="${theme}"><div style="background: var(--am-surface); color: var(--am-text); padding: 16px;">${markup}</div></am-theme-provider>`,
+  );
+  await waitForUpdate(provider);
+  const container = provider.firstElementChild as HTMLElement | null;
+  if (container) {
+    for (const child of Array.from(container.children)) {
+      await waitForUpdate(child as HTMLElement);
+    }
+  }
+  return provider;
+}
+
+describe('a11y (real browser, light theme tokens, color-contrast + region enabled)', () => {
   it('am-button (primary) — colored surface, contrast checked', async () => {
-    const el = await fixture('<am-button variant="primary">Submit</am-button>');
+    const el = await themedFixture('light', '<am-button variant="primary">Submit</am-button>');
     await expectNoViolations(el);
   });
 
   it('am-input with label — form control', async () => {
-    const el = await fixture('<am-input label="Email" type="email"></am-input>');
+    const el = await themedFixture('light', '<am-input label="Email" type="email"></am-input>');
     await expectNoViolations(el);
   });
 
   it('am-badge (primary) — colored display element', async () => {
-    const el = await fixture('<am-badge variant="primary">New</am-badge>');
+    const el = await themedFixture('light', '<am-badge variant="primary">New</am-badge>');
     await expectNoViolations(el);
   });
 
   it('am-alert (info) — colored status surface', async () => {
-    const el = await fixture('<am-alert variant="info">Something happened.</am-alert>');
+    const el = await themedFixture('light', '<am-alert variant="info">Something happened.</am-alert>');
     await expectNoViolations(el);
   });
 
   it('am-dialog (open) — overlay', async () => {
-    const el = (await fixture('<am-dialog label="Confirm" open>Are you sure?</am-dialog>')) as HTMLElement & {
-      open: boolean;
-    };
-    await waitForUpdate(el);
+    const el = await themedFixture('light', '<am-dialog label="Confirm" open>Are you sure?</am-dialog>');
+    await expectNoViolations(el);
+  });
+});
+
+describe('a11y (real browser, dark theme tokens, color-contrast + region enabled)', () => {
+  it('am-button (primary) — dark mode contrast checked', async () => {
+    const el = await themedFixture('dark', '<am-button variant="primary">Submit</am-button>');
+    await expectNoViolations(el);
+  });
+
+  it('am-button (outlined & danger) — dark mode contrast checked', async () => {
+    const el = await themedFixture(
+      'dark',
+      '<am-button variant="outlined">Cancel</am-button><am-button variant="danger">Delete</am-button>',
+    );
+    await expectNoViolations(el);
+  });
+
+  it('am-input with label — dark mode form control', async () => {
+    const el = await themedFixture('dark', '<am-input label="Email" type="email"></am-input>');
+    await expectNoViolations(el);
+  });
+
+  it('am-badge (primary) — dark mode display element', async () => {
+    const el = await themedFixture('dark', '<am-badge variant="primary">New</am-badge>');
+    await expectNoViolations(el);
+  });
+
+  it('am-alert (info) — dark mode status surface', async () => {
+    const el = await themedFixture('dark', '<am-alert variant="info">Something happened.</am-alert>');
+    await expectNoViolations(el);
+  });
+
+  it('am-dialog (open) — dark mode overlay', async () => {
+    const el = await themedFixture('dark', '<am-dialog label="Confirm" open>Are you sure?</am-dialog>');
     await expectNoViolations(el);
   });
 });

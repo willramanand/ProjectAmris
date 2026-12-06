@@ -45,7 +45,7 @@ describe('am-data-grid', () => {
     const el = await makeGrid();
     const table = el.shadowRoot?.querySelector('table');
     expect(table?.getAttribute('role')).toBe('grid');
-    expect(table?.getAttribute('aria-rowcount')).toBe('3');
+    expect(table?.getAttribute('aria-rowcount')).toBe('4');
     expect(bodyRows(el).length).toBe(3);
   });
 

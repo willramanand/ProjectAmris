@@ -16,13 +16,13 @@ Measured brotli-compressed bytes from `api/size.baseline.json` (unit: `brotli-by
 
 | Entry | Brotli on-the-wire | Marginal over core |
 | ----- | ------------------ | ------------------ |
-| button (light deep import) | 2.06 kB | -19.10 kB |
-| core bundle | 21.16 kB | — |
-| data-grid (heavy deep import) | 10.98 kB | -10.17 kB |
-| first-load composite (core+button+input+dialog) | 23.23 kB | — |
-| full bundle | 61.28 kB | — |
-| popover (overlay deep import) | 9.58 kB | -11.58 kB |
-| tokens.css | 2.59 kB | — |
+| button (light deep import) | 2.20 kB | -19.89 kB |
+| core bundle | 22.10 kB | — |
+| data-grid (heavy deep import) | 11.05 kB | -11.05 kB |
+| first-load composite (core+button+input+dialog) | 24.32 kB | — |
+| full bundle | 63.84 kB | — |
+| popover (overlay deep import) | 9.60 kB | -12.50 kB |
+| tokens.css | 1.72 kB | — |
 
 ## Runtime cost (deterministic counts)
 

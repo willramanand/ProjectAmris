@@ -25,8 +25,8 @@ const GROUP_REQUIRED_MESSAGE = 'Please select one of these options.';
  * @csspart control - The visual radio circle
  * @csspart label - The label wrapper
  *
- * @fires input - Fires when checked state changes
- * @fires change - Fires when checked state changes
+ * @fires {Event} input - Fires when checked state changes
+ * @fires {Event} change - Fires when checked state changes
  *
  * @example
  * ```html
@@ -40,7 +40,21 @@ export class AmRadio extends LitElement {
 
   @property({ type: String }) value = '';
   @property({ type: Boolean, reflect: true }) checked = false;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property() name = '';
   @property({ attribute: 'aria-label' }) override ariaLabel: string | null = null;
 
@@ -69,7 +83,8 @@ export class AmRadio extends LitElement {
         -webkit-tap-highlight-color: transparent;
       }
 
-      :host([disabled]) {
+      :host([disabled]),
+      :host(:disabled) {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;
@@ -185,6 +200,13 @@ export class AmRadio extends LitElement {
     }
   }
 
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.addEventListener('click', this._toggle);
@@ -233,8 +255,8 @@ export class AmRadio extends LitElement {
  *
  * @slot - Radio buttons (am-radio elements)
  *
- * @fires input - Fires when the selected radio changes
- * @fires change - Fires when the selected radio changes
+ * @fires {Event} input - Fires when the selected radio changes
+ * @fires {Event} change - Fires when the selected radio changes
  *
  * @example
  * ```html
@@ -256,7 +278,21 @@ export class AmRadioGroup extends LitElement {
   @property() label = '';
 
   /** Disables all radios in the group. */
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
 
   /** Marks the group as required for form validation. */
   @property({ type: Boolean, reflect: true }) required = false;
@@ -319,7 +355,8 @@ export class AmRadioGroup extends LitElement {
         gap: var(--am-space-2-5);
       }
 
-      :host([disabled]) {
+      :host([disabled]),
+      :host(:disabled) {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;
@@ -328,6 +365,7 @@ export class AmRadioGroup extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -336,8 +374,15 @@ export class AmRadioGroup extends LitElement {
     `,
   ];
 
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     this.setAttribute('role', 'radiogroup');
     this.addEventListener('input', this._handleRadioInput as EventListener);
     this.addEventListener('change', this._handleRadioChange as EventListener);
@@ -468,6 +513,37 @@ export class AmRadioGroup extends LitElement {
    */
   setCustomError(message: string): void {
     this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled !== disabled) {
+      this._formDisabled = disabled;
+      this.requestUpdate('disabled', prev);
+    }
+    this._syncRadios();
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._syncRadios();
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      this._syncRadios();
+    }
   }
 
   private _handleFocusOut = (e: FocusEvent): void => {

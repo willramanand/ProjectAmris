@@ -87,7 +87,7 @@ describe('am-data-grid a11y snapshot (real Chromium, report-only)', () => {
     // --- LOAD-BEARING: explicit aria attribute values via shadowQuery ---
     const table = shadowQuery<HTMLElement>(host, 'table');
     expect(table.getAttribute('role')).toBe('grid');
-    expect(table.getAttribute('aria-rowcount')).toBe('3');
+    expect(table.getAttribute('aria-rowcount')).toBe('4');
     expect(table.getAttribute('aria-colcount')).toBe('2');
     expect(table.getAttribute('aria-multiselectable')).toBe('false');
 
@@ -130,7 +130,7 @@ describe('am-data-grid a11y snapshot (real Chromium, report-only)', () => {
     await sortFirstColumn(host);
 
     const grid = shadowQuery<HTMLElement>(host, '.grid[role="grid"]');
-    expect(grid.getAttribute('aria-rowcount')).toBe('150');
+    expect(grid.getAttribute('aria-rowcount')).toBe('151');
     expect(grid.getAttribute('aria-colcount')).toBe('2');
 
     // Header row is aria-rowindex 1; the first body row is aria-rowindex 2.
@@ -153,7 +153,7 @@ describe('am-data-grid a11y snapshot (real Chromium, report-only)', () => {
 
     const table = shadowQuery<HTMLElement>(host, 'table');
     expect(table.getAttribute('role')).toBe('grid');
-    expect(table.getAttribute('aria-rowcount')).toBe('0');
+    expect(table.getAttribute('aria-rowcount')).toBe('1');
     expect(table.getAttribute('aria-colcount')).toBe('2');
     expect(table.getAttribute('aria-multiselectable')).toBe('false');
 
@@ -178,7 +178,7 @@ describe('am-data-grid a11y snapshot (real Chromium, report-only)', () => {
 
     const table = shadowQuery<HTMLElement>(host, 'table');
     expect(table.getAttribute('role')).toBe('grid');
-    expect(table.getAttribute('aria-rowcount')).toBe('1');
+    expect(table.getAttribute('aria-rowcount')).toBe('2');
     expect(table.getAttribute('aria-colcount')).toBe('2');
 
     const bodyRows = Array.from(

@@ -5,7 +5,7 @@ import type {
   Placement,
   Strategy,
 } from '@floating-ui/dom';
-import { loadFloating } from '../helpers/lazy-load.js';
+import { loadFloating } from '../helpers/lazy-floating.js';
 
 /**
  * An option that is either a fixed value or a getter resolved lazily at
@@ -132,7 +132,12 @@ export class FloatingPositionController implements ReactiveController {
     // Mirror the host's inline `this._cleanupAutoUpdate?.()` before re-starting.
     this.stop();
     const token = this._startToken;
-    const mod = await loadFloating();
+    let mod: typeof import('@floating-ui/dom');
+    try {
+      mod = await loadFloating();
+    } catch {
+      return;
+    }
     // A stop()/start() during the await bumped the token — abandon this run so a
     // close-during-load never leaves an autoUpdate loop running while closed.
     if (token !== this._startToken) return;

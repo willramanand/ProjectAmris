@@ -9,7 +9,6 @@ export type StackJustify = 'start' | 'center' | 'end' | 'between';
  * Stack — a flex layout primitive for vertical or horizontal stacking.
  *
  * @slot - Child elements
- * @csspart stack - The flex container
  *
  * @cssprop --am-stack-gap - Override gap (default: based on gap attribute)
  *

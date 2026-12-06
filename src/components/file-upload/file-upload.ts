@@ -1,8 +1,11 @@
-import { LitElement, css, html, nothing } from 'lit';
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { resetStyles } from '../../styles/reset.css.js';
+import { ValidationController } from '../../internal/controllers/validation.js';
+import { attachInternalsSafe } from '../../internal/helpers/attach-internals-safe.js';
+import { uniqueId } from '../../utilities/unique-id.js';
 
 export interface UploadFile {
   file: File;
@@ -12,17 +15,21 @@ export interface UploadFile {
   error?: string;
 }
 
+const REQUIRED_MESSAGE = 'Please select a file.';
+
 /**
  * File Upload — a drag-and-drop file upload zone with file list.
  *
- * Handles file selection via click or drag-and-drop. Does NOT perform
- * actual uploads — fires events for the consumer to handle.
+ * Handles file selection via click, keyboard, or drag-and-drop. Does NOT
+ * perform actual uploads — fires events for the consumer to handle and
+ * participates in `<form>` submission via ElementInternals.
  *
  * @csspart dropzone - The drop area
  * @csspart file-list - The file list container
+ * @csspart error - The validation error message region
  *
- * @fires am-files-selected - Fires when files are selected with { files: File[] } detail
- * @fires am-file-remove - Fires when a file is removed with { file, id } detail
+ * @fires {CustomEvent<{ files: File[]; items: UploadFile[] }>} am-files-selected - Fires when files are selected with { files, items } detail
+ * @fires {CustomEvent<{ file: File; id: string }>} am-file-remove - Fires when a file is removed with { file, id } detail
  *
  * @example
  * ```html
@@ -31,7 +38,10 @@ export interface UploadFile {
  */
 @customElement('am-file-upload')
 export class AmFileUpload extends LitElement {
+  static formAssociated = true;
+
   @property() label = '';
+  @property() name = '';
   /** Comma-separated accepted file types (e.g. ".jpg,.png,image/*"). */
   @property() accept = '';
   /** Maximum file size in bytes. */
@@ -39,19 +49,54 @@ export class AmFileUpload extends LitElement {
   /** Maximum number of files. */
   @property({ type: Number, attribute: 'max-files' }) maxFiles = 0;
   @property({ type: Boolean, reflect: true }) multiple = false;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
+  @property({ type: Boolean, reflect: true }) required = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
 
   @state() private _files: UploadFile[] = [];
   @state() private _dragging = false;
+  @state() private _errorMessage = '';
+  @state() private _showError = false;
+  @state() private _submitFailed = false;
+  private _invalidFromValidation = false;
 
   @query('input[type="file"]') private _input!: HTMLInputElement;
+  @query('.dropzone') private _dropzone!: HTMLElement;
+
+  private _internals: ElementInternals | null;
+  private readonly _errorId = uniqueId('am-file-upload-error');
+  private _validation = new ValidationController(this, {
+    internals: () => this._internals,
+    anchor: () => this._dropzone,
+    describedById: this._errorId,
+  });
+
+  constructor() {
+    super();
+    this._internals = attachInternalsSafe(this);
+    this.addEventListener('invalid', this._onInvalid);
+  }
 
   static styles = [
     resetStyles,
     css`
       :host { display: block; font-family: var(--am-font-sans); }
-      :host([disabled]) { opacity: var(--am-disabled-opacity); pointer-events: none; }
+      :host([disabled]),
+      :host(:disabled) { opacity: var(--am-disabled-opacity); pointer-events: none; }
 
       .label {
         display: block;
@@ -78,6 +123,11 @@ export class AmFileUpload extends LitElement {
       }
 
       .dropzone:hover { border-color: var(--am-primary); }
+
+      .dropzone:focus-visible {
+        outline: var(--am-focus-ring-width) solid var(--am-focus-ring);
+        outline-offset: var(--am-focus-ring-offset);
+      }
 
       .dropzone.dragging {
         border-color: var(--am-primary);
@@ -196,14 +246,118 @@ export class AmFileUpload extends LitElement {
         transition: width var(--am-duration-fast) var(--am-ease-default);
       }
 
+      .error-text {
+        display: var(--_am-error-display, block);
+        margin-top: var(--am-space-1-5);
+        color: var(--am-danger);
+        font-size: var(--am-text-sm);
+        line-height: 1.3;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .dropzone, .remove-btn, .progress-fill { transition: none; }
       }
     `,
   ];
 
+  protected updated(changed: PropertyValues) {
+    if (changed.has('_files') || changed.has('name') || changed.has('multiple')) {
+      this._syncFormValue();
+    }
+    this._syncValidation();
+  }
+
+  private _syncFormValue(): void {
+    const validFiles = this._files.filter((f) => f.status !== 'error').map((f) => f.file);
+    if (validFiles.length === 0) {
+      this._internals?.setFormValue(null);
+    } else if (!this.multiple) {
+      this._internals?.setFormValue(validFiles[0]);
+    } else {
+      const fd = new FormData();
+      const fieldName = this.name || 'file';
+      for (const file of validFiles) fd.append(fieldName, file);
+      this._internals?.setFormValue(fd);
+    }
+  }
+
+  private _syncValidation(): void {
+    const validCount = this._files.filter((f) => f.status !== 'error').length;
+    if (this.required && validCount === 0) {
+      this._internals?.setValidity({ valueMissing: true }, REQUIRED_MESSAGE, this._dropzone);
+    } else {
+      this._internals?.setValidity({});
+    }
+
+    const show = this._validation.invalid;
+    const message = show ? this._validation.message : '';
+
+    if (message !== this._errorMessage) {
+      this._errorMessage = message;
+    }
+    if (show !== this._showError) {
+      this._showError = show;
+      if (show) {
+        this.invalid = true;
+        this._invalidFromValidation = true;
+      } else if (this._invalidFromValidation) {
+        this.invalid = false;
+        this._invalidFromValidation = false;
+      }
+    }
+    if (!show) {
+      this._submitFailed = false;
+    }
+  }
+
+  private _onInvalid = (event: Event): void => {
+    event.preventDefault();
+    this._submitFailed = true;
+    this._validation.markTouched();
+  };
+
+  setCustomError(message: string): void {
+    this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this._files = [];
+    if (this._input) this._input.value = '';
+    this._internals?.setFormValue(null);
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
   private _handleClick() {
+    if (this.disabled) return;
     this._input?.click();
+  }
+
+  private _handleDropzoneKeydown(e: KeyboardEvent) {
+    if (this.disabled) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      this._handleClick();
+    }
+  }
+
+  private _handleDropzoneBlur() {
+    this._validation.markTouched();
   }
 
   private _handleFileSelect(e: Event) {
@@ -229,19 +383,39 @@ export class AmFileUpload extends LitElement {
     }
   }
 
+  private _isAccepted(file: File): boolean {
+    if (!this.accept.trim()) return true;
+    const tokens = this.accept
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (tokens.length === 0) return true;
+    const fileName = file.name.toLowerCase();
+    const mime = file.type.toLowerCase();
+    return tokens.some((tok) => {
+      if (tok.startsWith('.')) return fileName.endsWith(tok);
+      if (tok.endsWith('/*')) return mime.startsWith(tok.slice(0, -1));
+      return mime === tok;
+    });
+  }
+
   private _addFiles(files: File[]) {
-    const newFiles: UploadFile[] = files.map(file => {
+    if (files.length === 0) return;
+    const newFiles: UploadFile[] = files.map((file) => {
       let status: UploadFile['status'] = 'pending';
       let error: string | undefined;
 
-      if (this.maxSize && file.size > this.maxSize) {
+      if (!this._isAccepted(file)) {
+        status = 'error';
+        error = `File type not accepted (${this.accept})`;
+      } else if (this.maxSize && file.size > this.maxSize) {
         status = 'error';
         error = `File exceeds maximum size (${this._formatSize(this.maxSize)})`;
       }
 
       return {
         file,
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        id: uniqueId('am-file'),
         progress: 0,
         status,
         error,
@@ -258,27 +432,34 @@ export class AmFileUpload extends LitElement {
       this._files = [newFiles[0]];
     }
 
-    const validFiles = newFiles.filter(f => f.status !== 'error').map(f => f.file);
+    const validItems = newFiles.filter((f) => f.status !== 'error');
+    const validFiles = validItems.map((f) => f.file);
     if (validFiles.length > 0) {
-      this.dispatchEvent(new CustomEvent('am-files-selected', {
-        detail: { files: validFiles },
-        bubbles: true, composed: true,
-      }));
+      this.dispatchEvent(
+        new CustomEvent('am-files-selected', {
+          detail: { files: validFiles, items: validItems },
+          bubbles: true,
+          composed: true,
+        }),
+      );
     }
   }
 
   private _removeFile(uploadFile: UploadFile) {
-    this._files = this._files.filter(f => f.id !== uploadFile.id);
-    this.dispatchEvent(new CustomEvent('am-file-remove', {
-      detail: { file: uploadFile.file, id: uploadFile.id },
-      bubbles: true, composed: true,
-    }));
+    this._files = this._files.filter((f) => f.id !== uploadFile.id);
+    this.dispatchEvent(
+      new CustomEvent('am-file-remove', {
+        detail: { file: uploadFile.file, id: uploadFile.id },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   /** Update file progress externally. */
   updateFileProgress(id: string, progress: number, status?: UploadFile['status']) {
-    this._files = this._files.map(f =>
-      f.id === id ? { ...f, progress, status: status ?? (progress >= 100 ? 'complete' : 'uploading') } : f
+    this._files = this._files.map((f) =>
+      f.id === id ? { ...f, progress, status: status ?? (progress >= 100 ? 'complete' : 'uploading') } : f,
     );
   }
 
@@ -299,7 +480,15 @@ export class AmFileUpload extends LitElement {
       <div
         class="dropzone ${this._dragging ? 'dragging' : ''} ${this.invalid ? 'invalid' : ''}"
         part="dropzone"
+        role="button"
+        tabindex=${this.disabled ? '-1' : '0'}
+        aria-label=${this.label || 'Upload file'}
+        aria-disabled=${this.disabled ? 'true' : nothing}
+        aria-invalid=${this.invalid ? 'true' : nothing}
+        aria-describedby=${this._showError ? this._errorId : nothing}
         @click=${this._handleClick}
+        @keydown=${this._handleDropzoneKeydown}
+        @blur=${this._handleDropzoneBlur}
         @dragover=${this._handleDragOver}
         @dragleave=${this._handleDragLeave}
         @drop=${this._handleDrop}
@@ -317,7 +506,7 @@ export class AmFileUpload extends LitElement {
 
       ${this._files.length > 0 ? html`
         <div class="file-list" part="file-list">
-          ${repeat(this._files, f => f.id, f => html`
+          ${repeat(this._files, (f) => f.id, (f) => html`
             <div class="file-item ${f.status === 'error' ? 'error' : ''}">
               <svg class="file-icon" viewBox="0 0 16 16" fill="none">
                 <path d="M4 1h5l4 4v9a1 1 0 01-1 1H4a1 1 0 01-1-1V2a1 1 0 011-1z" stroke="currentColor" stroke-width="1.2"/>
@@ -333,7 +522,7 @@ export class AmFileUpload extends LitElement {
                   </div>
                 ` : nothing}
               </div>
-              <button class="remove-btn" aria-label="Remove file" @click=${() => this._removeFile(f)}>
+              <button type="button" class="remove-btn" aria-label="Remove file" @click=${() => this._removeFile(f)}>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                   <path d="M9 3L3 9M3 3l6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
@@ -342,6 +531,15 @@ export class AmFileUpload extends LitElement {
           `)}
         </div>
       ` : nothing}
+      ${this._showError
+        ? html`<div
+            id=${this._errorId}
+            part="error"
+            class="error-text"
+            role=${this._submitFailed ? 'alert' : nothing}
+            aria-live=${this._submitFailed ? 'off' : 'polite'}
+          >${this._errorMessage}</div>`
+        : nothing}
     `;
   }
 }

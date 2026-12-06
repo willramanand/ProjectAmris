@@ -34,8 +34,8 @@ export interface CommandItem {
  * @csspart list - The results list
  * @csspart item - Each result item
  *
- * @fires am-select - Fires when a command is selected with { command } detail
- * @fires am-close - Fires when the palette closes
+ * @fires {CustomEvent<{ command: CommandItem }>} am-select - Fires when a command is selected with { command } detail
+ * @fires {CustomEvent<void>} am-close - Fires when the palette closes
  *
  * @example
  * ```html

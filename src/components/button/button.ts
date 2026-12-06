@@ -15,6 +15,13 @@ export type ButtonVariant =
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 /**
+ * @slot - Button label content
+ * @slot prefix - Leading icon or element
+ * @slot suffix - Trailing icon or element
+ *
+ * @csspart button - The native button element
+ * @csspart label - The label span wrapping the default slot
+ *
  * @cssprop --am-button-radius - Override corner radius (default: --am-radius-xl)
  * @cssprop --am-button-font-weight - Override font weight (default: --am-weight-semibold)
  */
@@ -28,8 +35,21 @@ export class AmButton extends LitElement {
   @property({ reflect: true })
   size: ButtonSize = 'md';
 
-  @property({ type: Boolean, reflect: true })
-  disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
 
   @property({ type: Boolean, reflect: true })
   loading = false;
@@ -58,6 +78,13 @@ export class AmButton extends LitElement {
   /** The form this button is associated with, if any. */
   get form(): HTMLFormElement | null {
     return this._internals?.form ?? null;
+  }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
   }
 
   static styles = [
@@ -192,7 +219,8 @@ export class AmButton extends LitElement {
         transform: scale(0.98);
       }
 
-      :host([disabled]) button {
+      :host([disabled]) button,
+      :host(:disabled) button {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;

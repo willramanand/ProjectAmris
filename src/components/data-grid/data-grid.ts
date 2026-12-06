@@ -8,7 +8,7 @@ import {
   ariaRowindex,
   scrollVirtualizerToIndex,
 } from '../../internal/helpers/virtualize-support.js';
-import { loadVirtualizer, prefetchVirtualizer } from '../../internal/helpers/lazy-load.js';
+import { loadVirtualizer, prefetchVirtualizer } from '../../internal/helpers/lazy-virtualizer.js';
 import '../checkbox/checkbox.js';
 
 export type DataGridColumnType = 'string' | 'number' | 'date' | 'boolean';
@@ -28,6 +28,8 @@ export interface DataGridColumn<T = Record<string, unknown>> {
 export type SortDirection = 'asc' | 'desc' | 'none';
 
 export type RowKey = string | number;
+
+const DEFAULT_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 export type GetRowId<T = Record<string, unknown>> = (row: T, index: number) => RowKey;
 
 const DEFAULT_GET_ROW_ID: GetRowId = (_row, index) => index;
@@ -52,8 +54,8 @@ type VirtualizeDirective = (typeof import('@lit-labs/virtualizer/virtualize.js')
  * @csspart cell - Each td element
  * @csspart header-cell - Each th element
  *
- * @fires am-sort - Fires when a column header is clicked with { key, direction } detail
- * @fires am-change - Fires when the selection changes with the aggregate selection set in { keys } detail
+ * @fires {CustomEvent<{ key: string; direction: SortDirection }>} am-sort - Fires when a column header is clicked with { key, direction } detail
+ * @fires {CustomEvent<{ keys: RowKey[] }>} am-change - Fires when the selection changes with the aggregate selection array in { keys } detail
  *
  * ## Virtualization (PERF-02, internal-only — D-05)
  *
@@ -302,6 +304,7 @@ export class AmDataGrid extends LitElement {
            grid tracks span the container and columns line up with the header. */
         width: 100%;
         display: grid;
+        grid-template-columns: var(--_grid-cols);
         align-items: center;
         box-sizing: border-box;
       }
@@ -387,11 +390,8 @@ export class AmDataGrid extends LitElement {
       case 'boolean':
         return (a, b) => Number(Boolean(a[key])) - Number(Boolean(b[key]));
       default:
-        return (a, b) => String(a[key] ?? '').localeCompare(
-          String(b[key] ?? ''),
-          undefined,
-          { numeric: true },
-        );
+        return (a, b) =>
+          DEFAULT_COLLATOR.compare(String(a[key] ?? ''), String(b[key] ?? ''));
     }
   }
 
@@ -592,14 +592,28 @@ export class AmDataGrid extends LitElement {
     return tracks.join(' ');
   }
 
+  private _rowIndexCache: {
+    rows: Record<string, unknown>[];
+    map: Map<Record<string, unknown>, number>;
+  } | null = null;
+
+  private get _indexByRow(): Map<Record<string, unknown>, number> {
+    if (this._rowIndexCache && this._rowIndexCache.rows === this.rows) {
+      return this._rowIndexCache.map;
+    }
+    const map = new Map<Record<string, unknown>, number>();
+    this.rows.forEach((row, i) => {
+      map.set(row, i);
+    });
+    this._rowIndexCache = { rows: this.rows, map };
+    return map;
+  }
+
   private _renderVirtual() {
     const sorted = this._sortedRows;
     const selection = this._selectionSet;
     const template = this._gridTemplateColumns();
-
-    // Pre-compute id + original index per row in O(n) (state, not DOM — Pitfall 2).
-    const indexById = new Map<Record<string, unknown>, number>();
-    this.rows.forEach((row, i) => indexById.set(row, i));
+    const indexById = this._indexByRow;
 
     // keyFunction/renderItem are shared verbatim by the windowed virtualize()
     // path and the cold-chunk repeat() fallback so the rendered rows are
@@ -619,7 +633,6 @@ export class AmDataGrid extends LitElement {
           aria-rowindex=${ariaRowindex(absIndex)}
           tabindex=${focused ? '0' : '-1'}
           aria-selected=${this.selectable ? (selected ? 'true' : 'false') : nothing}
-          style=${styleMap({ 'grid-template-columns': template })}
           @click=${() => this._toggleRow(row, id, originalIndex)}
           @focus=${() => { this._focusedRowIndex = absIndex; }}
           @keydown=${(e: KeyboardEvent) => this._handleRowKeydown(e, row, id, originalIndex, absIndex, sorted.length)}>
@@ -638,12 +651,12 @@ export class AmDataGrid extends LitElement {
 
     return html`
       <div class="grid" part="table" role="grid"
-        aria-rowcount=${this.rows.length}
+        style=${styleMap({ '--_grid-cols': template })}
+        aria-rowcount=${this.rows.length + 1}
         aria-colcount=${this.columns.length + (this.selectable ? 1 : 0)}
         aria-multiselectable=${this.selectable ? 'true' : 'false'}>
         <div class="grid-header" part="header" role="rowgroup">
-          <div class="grid-row header-row" role="row" aria-rowindex="1"
-            style=${styleMap({ 'grid-template-columns': template })}>
+          <div class="grid-row header-row" role="row" aria-rowindex="1">
             ${this.selectable ? html`<div class="grid-header-cell" role="columnheader" aria-label="Select"></div>` : nothing}
             ${this.columns.map(col => html`
               <div part="header-cell"
@@ -675,14 +688,11 @@ export class AmDataGrid extends LitElement {
   private _renderTable() {
     const sorted = this._sortedRows;
     const selection = this._selectionSet;
-
-    // Pre-compute id + original index per row in O(n).
-    const indexById = new Map<Record<string, unknown>, number>();
-    this.rows.forEach((row, i) => indexById.set(row, i));
+    const indexById = this._indexByRow;
 
     return html`
       <table part="table" role="grid"
-        aria-rowcount=${this.rows.length}
+        aria-rowcount=${this.rows.length + 1}
         aria-colcount=${this.columns.length + (this.selectable ? 1 : 0)}
         aria-multiselectable=${this.selectable ? 'true' : 'false'}>
         <thead part="header">

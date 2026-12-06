@@ -273,17 +273,13 @@ describe('form-association (real ElementInternals)', () => {
   });
 
   describe('am-search-field', () => {
-    it('FINDING: does NOT participate in the form — not form-associated', async () => {
+    it('submits its value through native setFormValue', async () => {
       const form = await fixture<HTMLFormElement>(
         '<form><am-search-field name="q" value="widgets"></am-search-field></form>',
       );
       await settle(form.querySelector('am-search-field'));
 
-      // FINDING: am-search-field is NOT `formAssociated` and never attaches
-      // ElementInternals. It renders a shadow-DOM <input name>, but a Shadow DOM
-      // input cannot join the outer light-DOM form, so its value never reaches
-      // FormData. Documented for the owning phase; not fixed here.
-      expect(new FormData(form).get('q')).toBeNull();
+      expect(new FormData(form).get('q')).toBe('widgets');
     });
   });
 
@@ -434,7 +430,7 @@ describe('form-association (real ElementInternals)', () => {
   });
 
   describe('am-file-upload', () => {
-    it('FINDING: does NOT participate in the form — not form-associated, no name', async () => {
+    it('submits selected File entries via ElementInternals.setFormValue', async () => {
       const form = await fixture<HTMLFormElement>(
         '<form><am-file-upload name="doc"></am-file-upload></form>',
       );
@@ -443,8 +439,7 @@ describe('form-association (real ElementInternals)', () => {
       };
       await upload.updateComplete;
 
-      // Drive a real file through the browser's native DataTransfer (this API is
-      // genuinely available in Chromium, unlike the jsdom mock the plan warns of).
+      // Drive a real file through the browser's native DataTransfer.
       const dt = new DataTransfer();
       dt.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' }));
       const fileInput = upload.shadowRoot!.querySelector('input[type="file"]') as HTMLInputElement;
@@ -452,11 +447,9 @@ describe('form-association (real ElementInternals)', () => {
       fileInput.dispatchEvent(new Event('change', { bubbles: true }));
       await upload.updateComplete;
 
-      // FINDING: am-file-upload is NOT `formAssociated`, exposes no `name`
-      // property, and never calls setFormValue. Even with a real file attached
-      // it contributes nothing to FormData. Documented for the owning phase;
-      // not fixed here (test-only phase).
-      expect(new FormData(form).get('doc')).toBeNull();
+      const entry = new FormData(form).get('doc');
+      expect(entry).toBeInstanceOf(File);
+      expect((entry as File).name).toBe('note.txt');
     });
   });
 });

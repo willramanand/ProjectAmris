@@ -13,8 +13,8 @@ import { resetStyles } from '../../styles/reset.css.js';
  *
  * @csspart panel - The floating menu panel
  *
- * @fires am-open - Fires when the menu opens
- * @fires am-close - Fires when the menu closes
+ * @fires {CustomEvent<void>} am-open - Fires when the menu opens
+ * @fires {CustomEvent<void>} am-close - Fires when the menu closes
  *
  * @example
  * ```html

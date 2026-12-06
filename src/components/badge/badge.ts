@@ -13,7 +13,7 @@ export type BadgeSize = 'sm' | 'md' | 'lg';
  * @csspart badge - The badge element
  * @csspart remove - The remove button
  *
- * @fires am-remove - Fires when the remove button is clicked
+ * @fires {CustomEvent<void>} am-remove - Fires when the remove button is clicked
  *
  * @example
  * ```html
@@ -111,7 +111,7 @@ export class AmBadge extends LitElement {
         <span class="prefix${this._hasPrefix ? ' has-content' : ''}"><slot name="prefix" @slotchange=${this._onPrefixSlotChange}></slot></span>
         <slot></slot>
         ${this.removable
-          ? html`<button class="remove-btn" part="remove" aria-label="Remove" @click=${this._handleRemove}>
+          ? html`<button type="button" class="remove-btn" part="remove" aria-label="Remove" @click=${this._handleRemove}>
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
                 <path d="M7.5 2.5l-5 5M2.5 2.5l5 5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>
               </svg>

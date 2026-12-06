@@ -30,7 +30,16 @@ combined = combined
   .replace(/:host\(:not\(\[theme=['"]light['"]\]\)\)/g, ':root:not([data-theme="light"])')
   .replace(/:host/g, ':root');
 
+// Minify CSS comments and unnecessary whitespace while keeping calc() operators spaced.
+combined = combined
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s+/g, ' ')
+  .replace(/\s*([{};,])\s*/g, '$1')
+  .replace(/:\s+/g, ':')
+  .replace(/;}/g, '}')
+  .trim();
+
 const outDir = resolve(root, 'dist/styles');
 mkdirSync(outDir, { recursive: true });
-writeFileSync(resolve(outDir, 'tokens.css'), combined);
+writeFileSync(resolve(outDir, 'tokens.css'), combined + '\n');
 console.log('wrote dist/styles/tokens.css');

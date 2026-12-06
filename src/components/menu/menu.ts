@@ -41,7 +41,7 @@ export class AmMenuDivider extends LitElement {
  * @slot prefix - Icon or content before the label
  * @slot suffix - Content after the label (e.g. keyboard shortcut hint)
  *
- * @fires am-select - Fires on click with `{ item }` detail
+ * @fires {CustomEvent<{ item: AmMenuItem }>} am-select - Fires on click with `{ item }` detail
  */
 @customElement('am-menu-item')
 export class AmMenuItem extends LitElement {

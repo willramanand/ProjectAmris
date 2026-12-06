@@ -1,6 +1,86 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { resetStyles } from '../../styles/reset.css.js';
+import { hasAdoptedStyleSheets } from '../../internal/helpers/capabilities.js';
+
+const TABLE_LIGHT_CSS = `
+am-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--am-font-sans);
+  font-size: var(--am-text-sm);
+  color: var(--am-text);
+}
+am-table[compact] table {
+  font-size: var(--am-text-xs);
+}
+am-table th {
+  padding: 0.75rem 1rem;
+  text-align: start;
+  font-weight: var(--am-weight-semibold, 600);
+  color: var(--am-text-secondary);
+  border-bottom: 1px solid var(--am-border);
+  white-space: nowrap;
+  font-size: var(--am-text-xs);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+am-table[compact] th {
+  padding: 0.5rem 0.75rem;
+}
+am-table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--am-border-subtle, var(--am-border));
+}
+am-table[compact] td {
+  padding: 0.5rem 0.75rem;
+}
+am-table[striped] tbody tr:nth-child(even) {
+  background: var(--am-surface-sunken);
+}
+am-table[hoverable] tbody tr {
+  transition: background var(--am-duration-fast) var(--am-ease-default);
+}
+am-table[hoverable] tbody tr:hover {
+  background: var(--am-hover-overlay);
+}
+@media (prefers-reduced-motion: reduce) {
+  am-table[hoverable] tbody tr { transition: none; }
+}
+`;
+
+let sharedTableSheet: CSSStyleSheet | null = null;
+const installedRoots = new WeakSet<Document | ShadowRoot>();
+
+function ensureTableStyles(el: HTMLElement): void {
+  if (typeof document === 'undefined') return;
+  const root = el.getRootNode();
+  const target: Document | ShadowRoot =
+    root instanceof ShadowRoot ? root : document;
+  if (installedRoots.has(target)) return;
+  installedRoots.add(target);
+
+  if (hasAdoptedStyleSheets() && typeof CSSStyleSheet !== 'undefined') {
+    if (!sharedTableSheet) {
+      sharedTableSheet = new CSSStyleSheet();
+      sharedTableSheet.replaceSync(TABLE_LIGHT_CSS);
+    }
+    if (!target.adoptedStyleSheets.includes(sharedTableSheet)) {
+      target.adoptedStyleSheets = [...target.adoptedStyleSheets, sharedTableSheet];
+    }
+    return;
+  }
+
+  // Fallback for environments without adoptedStyleSheets (e.g. jsdom):
+  // install ONE shared <style> in document.head / shadow root rather than per-table.
+  const container = target instanceof ShadowRoot ? target : document.head;
+  if (container && !container.querySelector('style[data-am-table-styles]')) {
+    const style = document.createElement('style');
+    style.setAttribute('data-am-table-styles', '');
+    style.textContent = TABLE_LIGHT_CSS;
+    container.appendChild(style);
+  }
+}
 
 /**
  * Table — a styled data table.
@@ -41,9 +121,6 @@ export class AmTable extends LitElement {
   /** Whether the table is compact. */
   @property({ type: Boolean, reflect: true }) compact = false;
 
-  private _styleEl: HTMLStyleElement | null = null;
-  private _scopeId = `am-t-${Math.random().toString(36).slice(2, 8)}`;
-
   static styles = [
     resetStyles,
     css`
@@ -62,75 +139,7 @@ export class AmTable extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.dataset.scope = this._scopeId;
-    this._updateLightStyles();
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this._styleEl?.remove();
-    this._styleEl = null;
-  }
-
-  updated() {
-    this._updateLightStyles();
-  }
-
-  private _updateLightStyles() {
-    if (!this._styleEl) {
-      this._styleEl = document.createElement('style');
-      this.prepend(this._styleEl);
-    }
-
-    const s = `[data-scope="${this._scopeId}"]`;
-    const pad = this.compact ? '0.5rem 0.75rem' : '0.75rem 1rem';
-    const fontSize = this.compact ? 'var(--am-text-xs)' : 'var(--am-text-sm)';
-
-    let styles = `
-${s} table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--am-font-sans);
-  font-size: ${fontSize};
-  color: var(--am-text);
-}
-${s} th {
-  padding: ${pad};
-  text-align: start;
-  font-weight: var(--am-weight-semibold, 600);
-  color: var(--am-text-secondary);
-  border-bottom: 1px solid var(--am-border);
-  white-space: nowrap;
-  font-size: var(--am-text-xs);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-${s} td {
-  padding: ${pad};
-  border-bottom: 1px solid var(--am-border-subtle, var(--am-border));
-}`;
-
-    if (this.striped) {
-      styles += `
-${s} tbody tr:nth-child(even) {
-  background: var(--am-surface-sunken);
-}`;
-    }
-
-    if (this.hoverable) {
-      styles += `
-${s} tbody tr {
-  transition: background var(--am-duration-fast) var(--am-ease-default);
-}
-${s} tbody tr:hover {
-  background: var(--am-hover-overlay);
-}
-@media (prefers-reduced-motion: reduce) {
-  ${s} tbody tr { transition: none; }
-}`;
-    }
-
-    this._styleEl.textContent = styles;
+    ensureTableStyles(this);
   }
 
   render() {

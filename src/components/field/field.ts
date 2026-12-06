@@ -1,6 +1,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, queryAssignedElements, state } from 'lit/decorators.js';
 import { resetStyles } from '../../styles/reset.css.js';
+import { uniqueId } from '../../utilities/unique-id.js';
 
 /**
  * Field — a structural wrapper for composing label + input + hint/error.
@@ -9,9 +10,10 @@ import { resetStyles } from '../../styles/reset.css.js';
  * Per D-02 (Material `supporting-text`→`error-text` model), while the
  * slotted form control is invalid the slotted `hint` is hidden and the
  * slotted `error` is shown in its place; the hint returns once the control
- * is valid again. This is presentational only — the control itself owns the
- * SR-authoritative message and `aria-describedby` wiring (see
- * `ValidationController` / `src/components/input/input.ts`).
+ * is valid again. When a custom `<am-error-text slot="error">` is provided,
+ * the field suppresses the inner control's duplicate shadow `.error-text` via
+ * `--_am-error-display: none`. Also automatically links slotted `<am-label>`
+ * to the slotted control (`for`, `id`, and `aria-labelledby`).
  *
  * @slot - Default slot for form controls (am-input, am-checkbox, etc.)
  * @slot label - Label slot (am-label)
@@ -46,28 +48,76 @@ export class AmField extends LitElement {
         flex-direction: column;
         gap: var(--am-field-gap, var(--am-space-1-5));
       }
+
+      .field.has-error-slot {
+        --_am-error-display: none;
+      }
     `,
   ];
 
   /** The form control(s) assigned to the default slot (light DOM). */
   @queryAssignedElements() private _defaultSlotted!: Element[];
+  @queryAssignedElements({ slot: 'label' }) private _labelSlotted!: Element[];
+  @queryAssignedElements({ slot: 'error' }) private _errorSlotted!: Element[];
 
   /** Whether the observed control currently reflects `invalid` (D-02 swap state). */
   @state() private _controlInvalid = false;
+  @state() private _hasErrorSlot = false;
 
   /**
    * Per-instance MutationObserver watching the resolved control's reflected
-   * `invalid` attribute. No module-level singleton / global state (per
-   * no-global-state constraint) — lives entirely on the instance and is
-   * disconnected in {@link disconnectedCallback}.
+   * `invalid` attribute. Disconnected in {@link disconnectedCallback} and
+   * re-attached on {@link connectedCallback} if reconnected.
    */
   private _observer: MutationObserver | null = null;
   private _observedControl: Element | null = null;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated) {
+      this._handleDefaultSlotChange();
+    }
+  }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._teardownObserver();
   }
+
+  private _syncLabelAssociation(): void {
+    const control = this._defaultSlotted?.find((el) => el instanceof HTMLElement) as
+      | HTMLElement
+      | undefined;
+    const label = this._labelSlotted?.find((el) => el instanceof HTMLElement) as
+      | (HTMLElement & { for?: string })
+      | undefined;
+    if (!control || !label) return;
+
+    if (!control.id) {
+      control.id = uniqueId('am-field-ctrl');
+    }
+    if ('for' in label && !label.for && !label.getAttribute('for')) {
+      label.setAttribute('for', control.id);
+    }
+    if (
+      !control.hasAttribute('label') &&
+      !control.hasAttribute('aria-label') &&
+      !control.hasAttribute('aria-labelledby')
+    ) {
+      if (!label.id) {
+        label.id = uniqueId('am-field-label');
+      }
+      control.setAttribute('aria-labelledby', label.id);
+    }
+  }
+
+  private _handleLabelSlotChange = (): void => {
+    this._syncLabelAssociation();
+  };
+
+  private _handleErrorSlotChange = (): void => {
+    this._hasErrorSlot = (this._errorSlotted?.length ?? 0) > 0;
+  };
 
   /**
    * Re-resolve the default-slotted control whenever slot assignment changes
@@ -75,9 +125,11 @@ export class AmField extends LitElement {
    * observer to it.
    */
   private _handleDefaultSlotChange = (): void => {
-    const control = this._defaultSlotted.find((el) => el instanceof HTMLElement) ?? null;
+    const control = this._defaultSlotted?.find((el) => el instanceof HTMLElement) ?? null;
 
-    if (control === this._observedControl) {
+    this._syncLabelAssociation();
+
+    if (control === this._observedControl && this._observer) {
       this._controlInvalid = control?.hasAttribute('invalid') ?? false;
       return;
     }
@@ -104,11 +156,11 @@ export class AmField extends LitElement {
 
   render() {
     return html`
-      <div class="field" part="field">
-        <slot name="label"></slot>
+      <div class="field ${this._hasErrorSlot ? 'has-error-slot' : ''}" part="field">
+        <slot name="label" @slotchange=${this._handleLabelSlotChange}></slot>
         <slot @slotchange=${this._handleDefaultSlotChange}></slot>
         <slot name="hint" ?hidden=${this._controlInvalid}></slot>
-        <slot name="error" ?hidden=${!this._controlInvalid}></slot>
+        <slot name="error" ?hidden=${!this._controlInvalid} @slotchange=${this._handleErrorSlotChange}></slot>
       </div>
     `;
   }

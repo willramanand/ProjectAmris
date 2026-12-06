@@ -22,8 +22,8 @@ export type NumberFieldSize = 'sm' | 'md' | 'lg';
  * @csspart increment - The increment button
  * @csspart error - The validation error message region
  *
- * @fires input - Fires when the value changes
- * @fires change - Fires when the value change is committed
+ * @fires {Event} input - Fires when the value changes
+ * @fires {Event} change - Fires when the value change is committed
  *
  * @example
  * ```html
@@ -42,7 +42,21 @@ export class AmNumberField extends LitElement {
   @property() name = '';
   @property() placeholder = '';
   @property({ reflect: true }) size: NumberFieldSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) readonly = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property({ type: Boolean, reflect: true }) required = false;
@@ -126,7 +140,8 @@ export class AmNumberField extends LitElement {
         box-shadow: 0 0 0 var(--am-focus-ring-width) color-mix(in srgb, var(--am-danger) 25%, transparent);
       }
 
-      :host([disabled]) .wrapper { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
+      :host([disabled]) .wrapper,
+      :host(:disabled) .wrapper { opacity: var(--am-disabled-opacity); cursor: not-allowed; }
 
       .stepper-btn {
         all: unset;
@@ -175,6 +190,7 @@ export class AmNumberField extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -281,8 +297,49 @@ export class AmNumberField extends LitElement {
    *
    * @param message - The error text to display, or `''` to clear to native.
    */
+  private _defaultValue: number | null = null;
+  private _defaultCaptured = false;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
+  }
+
   setCustomError(message: string): void {
     this._validation.setCustomError(message); // requests update -> willUpdate reflects
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    if (this._inputEl) this._inputEl.value = this.value != null ? String(this.value) : '';
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      const parsed = state === '' ? null : Number(state);
+      this.value = parsed !== null && !Number.isNaN(parsed) ? parsed : null;
+      if (this._inputEl) this._inputEl.value = this.value != null ? String(this.value) : '';
+    }
   }
 
   private _handleBlur() {
@@ -308,12 +365,12 @@ export class AmNumberField extends LitElement {
     this.value = Number(clamped.toFixed(precision));
     if (this._inputEl) {
       this._inputEl.value = String(this.value);
-      if (options.emitInput) {
-        this._inputEl.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-      }
-      if (options.emitChange) {
-        this._inputEl.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-      }
+    }
+    if (options.emitInput) {
+      this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    }
+    if (options.emitChange) {
+      this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
     }
   }
 
@@ -323,8 +380,22 @@ export class AmNumberField extends LitElement {
       this.value = null;
     } else {
       const parsed = parseFloat(raw);
+      // Defer min/max clamping until commit (_handleChange) so users can type
+      // multi-digit numbers when min > 9 without mid-keystroke clamping.
+      if (!isNaN(parsed)) this.value = parsed;
+    }
+  }
+
+  private _handleChange(e: Event) {
+    const raw = (e.target as HTMLInputElement).value;
+    if (raw === '') {
+      this.value = null;
+    } else {
+      const parsed = parseFloat(raw);
       if (!isNaN(parsed)) this._setValue(parsed);
     }
+    // Native <input> change events are composed: false and stop at the shadow boundary.
+    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
   private _handleKeyDown(e: KeyboardEvent) {
@@ -349,7 +420,7 @@ export class AmNumberField extends LitElement {
     return html`
       ${this.label ? html`<span class="label">${this.label}</span>` : nothing}
       <div class="wrapper ${this.invalid ? 'invalid' : ''}">
-        <button class="stepper-btn" part="decrement" aria-label="Decrease"
+        <button type="button" class="stepper-btn" part="decrement" aria-label="Decrease"
           ?disabled=${this.disabled || this.readonly || atMin}
           @click=${this._decrement}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 7h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -369,10 +440,11 @@ export class AmNumberField extends LitElement {
           aria-invalid=${this.invalid ? 'true' : nothing}
           aria-describedby=${this._showError ? this._errorId : nothing}
           @input=${this._handleInput}
+          @change=${this._handleChange}
           @keydown=${this._handleKeyDown}
           @blur=${this._handleBlur}
         />
-        <button class="stepper-btn" part="increment" aria-label="Increase"
+        <button type="button" class="stepper-btn" part="increment" aria-label="Increase"
           ?disabled=${this.disabled || this.readonly || atMax}
           @click=${this._increment}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 3v8M3 7h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>

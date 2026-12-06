@@ -17,7 +17,7 @@ export type ToastVariant = 'info' | 'success' | 'warning' | 'danger' | 'neutral'
  * @slot icon - Optional leading icon
  * @csspart toast - The toast container
  *
- * @fires am-close - Fires when the toast dismisses (manual or auto)
+ * @fires {CustomEvent<void>} am-close - Fires when the toast dismisses (manual or auto)
  *
  * @example
  * ```html
@@ -287,7 +287,7 @@ export class AmToast extends LitElement {
         <div class="icon"><slot name="icon">${this._defaultIcon}</slot></div>
         <div class="content"><slot></slot></div>
         ${this.closable
-          ? html`<button class="close-btn" aria-label="Dismiss" @click=${this._dismiss}>
+          ? html`<button type="button" class="close-btn" aria-label="Dismiss" @click=${this._dismiss}>
               ${this.duration > 0 ? html`
                 <svg class="countdown-ring" viewBox="0 0 24 24">
                   <circle cx="12" cy="12" r="10" />

@@ -89,7 +89,7 @@ That's it — the element behaves like any other DOM node.
 
 ## Documentation
 
-- **[Usage guide](./docs/usage.md)** — import entry points, keyboard shortcuts, list virtualization.
+- **[Usage guide](./docs/usage.md)** — import entry points, keyboard shortcuts, list virtualization, IDE autocomplete.
 - **[Theming guide](./docs/theming.md)** — `--am-*` tokens, light/dark, brand overrides.
 - **[Validation guide](./docs/validation.md)** — form validation messages and `setCustomError`.
 - **[Public contract](./docs/contract.md)** — the frozen slot / `::part()` / token surface (v1.0 API freeze).

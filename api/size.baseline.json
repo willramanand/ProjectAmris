@@ -1,17 +1,17 @@
 {
   "unit": "brotli-bytes",
   "entries": {
-    "core bundle": 21665,
-    "full bundle": 62752,
-    "button (light deep import)": 2111,
-    "data-grid (heavy deep import)": 11246,
-    "popover (overlay deep import)": 9810,
-    "first-load composite (core+button+input+dialog)": 23792,
-    "tokens.css": 2649
+    "core bundle": 22626,
+    "full bundle": 65370,
+    "button (light deep import)": 2257,
+    "data-grid (heavy deep import)": 11315,
+    "popover (overlay deep import)": 9830,
+    "first-load composite (core+button+input+dialog)": 24899,
+    "tokens.css": 1759
   },
   "marginal": {
-    "button (light deep import)": -19554,
-    "data-grid (heavy deep import)": -10419,
-    "popover (overlay deep import)": -11855
+    "button (light deep import)": -20369,
+    "data-grid (heavy deep import)": -11311,
+    "popover (overlay deep import)": -12796
   }
 }

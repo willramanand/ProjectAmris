@@ -11,8 +11,8 @@ import { resetStyles } from '../../styles/reset.css.js';
  * @csspart label - The label button
  * @csspart children - The children container
  *
- * @fires am-select - Fires when this item is selected with { value, label } detail
- * @fires am-toggle - Fires when expanded/collapsed with { open, value } detail
+ * @fires {CustomEvent<{ value: string; label: string }>} am-select - Fires when this item is selected with { value, label } detail
+ * @fires {CustomEvent<{ open: boolean; value: string }>} am-toggle - Fires when expanded/collapsed with { open, value } detail
  *
  * @example
  * ```html
@@ -170,7 +170,7 @@ export class AmTreeItem extends LitElement {
 
   render() {
     return html`
-      <button class="row" part="label"
+      <button type="button" class="row" part="label"
         @click=${this._toggle}
         @keydown=${this._handleKeydown}>
         ${this._hasChildren

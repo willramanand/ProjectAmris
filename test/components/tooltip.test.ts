@@ -102,13 +102,12 @@ describe('am-tooltip', () => {
 
   // TEST-05 — global-listener teardown (jsdom lifecycle lane).
   // FINDING (Phase 3 FIX-02): unlike the other overlays, am-tooltip attaches NO
-  // document-level listeners. Show/hide is driven entirely by element-scoped
-  // mouseenter/leave/focusin/out handlers on the shadow `.trigger`, with
-  // floating-ui `autoUpdate` cleaned up on hide. There is therefore no
-  // document-listener leak surface. This asserts that real, current behavior
-  // (green-on-arrival, D-05) rather than an assumed document listener.
+  // TEST-05 — global-listener teardown spies (jsdom lifecycle lane).
+  // am-tooltip attaches a document-level `keydown` listener (for WCAG 1.4.13
+  // Escape dismissal) only while visible, and tears down the exact handler on
+  // hide and on disconnect while visible. Never attaches a `click` listener.
   describe('am-tooltip — listener lifecycle (TEST-05)', () => {
-    it('does not attach document-level click/keydown listeners across a show/hide cycle', async () => {
+    it('attaches keydown on show and removes the exact handler on hide and disconnect', async () => {
       vi.useFakeTimers();
 
       const element = await fixture<HTMLElement & { delay: number }>(
@@ -121,22 +120,31 @@ describe('am-tooltip', () => {
       const removeSpy = vi.spyOn(document, 'removeEventListener');
       const trigger = shadowQuery<HTMLElement>(element, '.trigger');
 
-      // Show.
+      // Show attaches keydown (no click).
       trigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
       vi.advanceTimersByTime(0);
       await waitForUpdate(element);
       expect(element.hasAttribute('visible')).toBe(true);
+      expect(addSpy).not.toHaveBeenCalledWith('click', expect.anything());
+      const keydownCall = addSpy.mock.calls.find(([evt]) => evt === 'keydown');
+      expect(keydownCall).toBeDefined();
+      const registeredHandler = keydownCall![1];
 
-      // Hide (balanced visibility cycle — the observable teardown for tooltip).
+      // Hide removes the exact same handler.
       trigger.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
       vi.advanceTimersByTime(100);
       await waitForUpdate(element);
       expect(element.hasAttribute('visible')).toBe(false);
+      expect(removeSpy).toHaveBeenCalledWith('keydown', registeredHandler);
 
-      // Real behavior: no document-level click/keydown listener is ever added,
-      // so none needs tearing down.
-      expect(addSpy).not.toHaveBeenCalledWith('click', expect.anything());
-      expect(addSpy).not.toHaveBeenCalledWith('keydown', expect.anything());
+      // Show again and disconnect while visible -> tears down keydown handler.
+      removeSpy.mockClear();
+      trigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      vi.advanceTimersByTime(0);
+      await waitForUpdate(element);
+      expect(element.hasAttribute('visible')).toBe(true);
+      element.remove();
+      expect(removeSpy).toHaveBeenCalledWith('keydown', registeredHandler);
 
       addSpy.mockRestore();
       removeSpy.mockRestore();

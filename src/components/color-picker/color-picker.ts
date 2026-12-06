@@ -10,7 +10,7 @@ import {
   teardownFormFallback,
   warnBelowFloorOnce,
 } from '../../internal/helpers/form-participation.js';
-import { loadFloating, prefetchFloating } from '../../internal/helpers/lazy-load.js';
+import { loadFloating, prefetchFloating } from '../../internal/helpers/lazy-floating.js';
 import { uniqueId } from '../../utilities/unique-id.js';
 
 export type ColorPickerSize = 'sm' | 'md' | 'lg';
@@ -26,8 +26,8 @@ const REQUIRED_MESSAGE = 'Please choose a color.';
  * @csspart panel - The picker dropdown panel
  * @csspart error - The validation error message region
  *
- * @fires input - Fires when the color changes
- * @fires change - Fires when the color changes
+ * @fires {Event} input - Fires when the color changes
+ * @fires {Event} change - Fires when the color changes
  *
  * @example
  * ```html
@@ -43,7 +43,21 @@ export class AmColorPicker extends LitElement {
   @property() label = '';
   @property() name = '';
   @property({ reflect: true }) size: ColorPickerSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) invalid = false;
   /** Marks the picker as required — must have a value to satisfy validation. */
   @property({ type: Boolean, reflect: true }) required = false;
@@ -83,9 +97,11 @@ export class AmColorPicker extends LitElement {
    * null-safe this so the picker still constructs, connects, and renders.
    */
   private _internals: ElementInternals | null;
-  private _draggingArea = false;
-  private _draggingHue = false;
-  private _draggingAlpha = false;
+  private _draggingTarget: 'area' | 'hue' | 'alpha' | null = null;
+  private _dragRect: DOMRect | null = null;
+  private _internalValueChange = false;
+  private _globalListenersAttached = false;
+  private _dragListenersAttached = false;
 
   /**
    * Resolves the displayed validation message + shown-state from the required
@@ -111,7 +127,8 @@ export class AmColorPicker extends LitElement {
     resetStyles,
     css`
       :host { display: inline-block; font-family: var(--am-font-sans); }
-      :host([disabled]) { opacity: var(--am-disabled-opacity); pointer-events: none; }
+      :host([disabled]),
+      :host(:disabled) { opacity: var(--am-disabled-opacity); pointer-events: none; }
 
       .label {
         display: block;
@@ -122,15 +139,23 @@ export class AmColorPicker extends LitElement {
       }
 
       .trigger {
-        display: flex;
+        all: unset;
+        box-sizing: border-box;
+        display: inline-flex;
         align-items: center;
         gap: var(--am-space-2);
         border: var(--am-border-1) solid var(--am-border);
         border-radius: var(--am-radius-xl);
         corner-shape: squircle;
         background: var(--am-surface);
+        font-family: var(--am-font-sans);
         cursor: pointer;
         transition: border-color var(--am-duration-fast) var(--am-ease-default);
+      }
+
+      .trigger:focus-visible {
+        outline: var(--am-focus-ring-width) solid var(--am-focus-ring);
+        outline-offset: var(--am-focus-ring-offset);
       }
 
       :host([size='sm']) .trigger { height: var(--am-size-sm); padding-inline: var(--am-space-2); font-size: var(--am-text-sm); }
@@ -299,6 +324,7 @@ export class AmColorPicker extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1-5);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -311,28 +337,35 @@ export class AmColorPicker extends LitElement {
     `,
   ];
 
+  private _defaultValue = '#6366f1';
+  private _defaultCaptured = false;
+
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
     this._parseHex(this.value);
-    document.addEventListener('click', this._handleOutsideClick);
-    document.addEventListener('pointermove', this._handlePointerMove);
-    document.addEventListener('pointerup', this._handlePointerUp);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    document.removeEventListener('click', this._handleOutsideClick);
-    document.removeEventListener('pointermove', this._handlePointerMove);
-    document.removeEventListener('pointerup', this._handlePointerUp);
+    this._detachGlobalListeners();
+    this._detachDragListeners();
     // Remove any Light-DOM hidden-input mirror appended below the floor (a no-op
     // if none was ever attached), leaving no stale node behind.
     teardownFormFallback(this);
   }
 
-  protected updated(changed: PropertyValues) {
-    if (changed.has('value') && changed.get('value') !== undefined) {
+  protected willUpdate(changed: PropertyValues) {
+    if (changed.has('value') && !this._internalValueChange) {
       this._parseHex(this.value);
     }
+    this._internalValueChange = false;
+  }
+
+  protected updated(changed: PropertyValues) {
     this._internals?.setFormValue(this.value);
     // Below the ElementInternals floor (`_internals` is null), the value can only
     // reach an enclosing <form> via the opt-in Light-DOM hidden-input fallback
@@ -350,7 +383,14 @@ export class AmColorPicker extends LitElement {
         warnBelowFloorOnce('am-color-picker');
       }
     }
-    if (this._open) this._updatePosition();
+    if (changed.has('_open')) {
+      if (this._open) {
+        this._attachGlobalListeners();
+        void this._updatePosition();
+      } else {
+        this._detachGlobalListeners();
+      }
+    }
     // The required constraint depends on the value, only settled post-render;
     // reflect here (bounded, idempotent extra update).
     this._syncValidation();
@@ -412,6 +452,36 @@ export class AmColorPicker extends LitElement {
     this._validation.setCustomError(message);
   }
 
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    this._parseHex(this.value);
+    this._open = false;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      this._parseHex(state);
+    }
+  }
+
   private _handleTriggerBlur = (): void => {
     // D-01 timing gate: a native constraint error may surface only after the
     // control is touched (blur), never on first paint.
@@ -427,8 +497,46 @@ export class AmColorPicker extends LitElement {
     prefetchFloating();
   };
 
+  private _attachGlobalListeners() {
+    if (this._globalListenersAttached) return;
+    this._globalListenersAttached = true;
+    document.addEventListener('click', this._handleOutsideClick);
+    document.addEventListener('keydown', this._handleEscapeKey);
+  }
+
+  private _detachGlobalListeners() {
+    if (!this._globalListenersAttached) return;
+    this._globalListenersAttached = false;
+    document.removeEventListener('click', this._handleOutsideClick);
+    document.removeEventListener('keydown', this._handleEscapeKey);
+  }
+
+  private _attachDragListeners() {
+    if (this._dragListenersAttached) return;
+    this._dragListenersAttached = true;
+    document.addEventListener('pointermove', this._handlePointerMove);
+    document.addEventListener('pointerup', this._handlePointerUp);
+  }
+
+  private _detachDragListeners() {
+    if (!this._dragListenersAttached) return;
+    this._dragListenersAttached = false;
+    document.removeEventListener('pointermove', this._handlePointerMove);
+    document.removeEventListener('pointerup', this._handlePointerUp);
+    this._draggingTarget = null;
+    this._dragRect = null;
+  }
+
   private _handleOutsideClick = (e: MouseEvent) => {
     if (this._open && !e.composedPath().includes(this)) this._open = false;
+  };
+
+  private _handleEscapeKey = (e: KeyboardEvent) => {
+    if (this._open && e.key === 'Escape') {
+      e.preventDefault();
+      this._open = false;
+      this._trigger?.focus();
+    }
   };
 
   // --- Color conversion helpers ---
@@ -495,6 +603,7 @@ export class AmColorPicker extends LitElement {
   }
 
   private _emitChange() {
+    this._internalValueChange = true;
     this.value = this._toHex();
     this._hexInput = this.value;
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -504,35 +613,42 @@ export class AmColorPicker extends LitElement {
   // --- Interaction handlers ---
 
   private _handleAreaPointerDown(e: PointerEvent) {
-    this._draggingArea = true;
+    if (!this._area) return;
+    this._draggingTarget = 'area';
+    this._dragRect = this._area.getBoundingClientRect();
+    this._attachDragListeners();
     this._updateAreaFromPointer(e);
   }
 
   private _handleHuePointerDown(e: PointerEvent) {
-    this._draggingHue = true;
+    if (!this._hueSlider) return;
+    this._draggingTarget = 'hue';
+    this._dragRect = this._hueSlider.getBoundingClientRect();
+    this._attachDragListeners();
     this._updateHueFromPointer(e);
   }
 
   private _handleAlphaPointerDown(e: PointerEvent) {
-    this._draggingAlpha = true;
+    if (!this._alphaSlider) return;
+    this._draggingTarget = 'alpha';
+    this._dragRect = this._alphaSlider.getBoundingClientRect();
+    this._attachDragListeners();
     this._updateAlphaFromPointer(e);
   }
 
   private _handlePointerMove = (e: PointerEvent) => {
-    if (this._draggingArea) this._updateAreaFromPointer(e);
-    if (this._draggingHue) this._updateHueFromPointer(e);
-    if (this._draggingAlpha) this._updateAlphaFromPointer(e);
+    if (this._draggingTarget === 'area') this._updateAreaFromPointer(e);
+    else if (this._draggingTarget === 'hue') this._updateHueFromPointer(e);
+    else if (this._draggingTarget === 'alpha') this._updateAlphaFromPointer(e);
   };
 
   private _handlePointerUp = () => {
-    this._draggingArea = false;
-    this._draggingHue = false;
-    this._draggingAlpha = false;
+    this._detachDragListeners();
   };
 
   private _updateAreaFromPointer(e: PointerEvent) {
-    if (!this._area) return;
-    const rect = this._area.getBoundingClientRect();
+    const rect = this._dragRect ?? this._area?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     this._saturation = x * 100;
@@ -541,16 +657,16 @@ export class AmColorPicker extends LitElement {
   }
 
   private _updateHueFromPointer(e: PointerEvent) {
-    if (!this._hueSlider) return;
-    const rect = this._hueSlider.getBoundingClientRect();
+    const rect = this._dragRect ?? this._hueSlider?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     this._hue = x * 360;
     this._emitChange();
   }
 
   private _updateAlphaFromPointer(e: PointerEvent) {
-    if (!this._alphaSlider) return;
-    const rect = this._alphaSlider.getBoundingClientRect();
+    const rect = this._dragRect ?? this._alphaSlider?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     this._alpha = Math.round(x * 100) / 100;
     this._emitChange();
@@ -561,6 +677,7 @@ export class AmColorPicker extends LitElement {
     this._hexInput = raw;
     if (/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(raw)) {
       this._parseHex(raw);
+      this._internalValueChange = true;
       this.value = raw;
       this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
       this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
@@ -583,12 +700,19 @@ export class AmColorPicker extends LitElement {
    */
   private async _updatePosition() {
     if (!this._trigger || !this._panel) return;
-    const mod = await loadFloating();
+    let mod: typeof import('@floating-ui/dom');
+    try {
+      mod = await loadFloating();
+    } catch {
+      return;
+    }
+    if (!this.isConnected || !this._open || !this._trigger || !this._panel) return;
     const { x, y } = await mod.computePosition(this._trigger, this._panel, {
       placement: 'bottom-start',
       strategy: 'fixed',
       middleware: [mod.offset(4), mod.flip(), mod.shift({ padding: 8 })],
     });
+    if (!this.isConnected || !this._open) return;
     Object.assign(this._panel.style, { left: `${x}px`, top: `${y}px` });
   }
 
@@ -600,10 +724,15 @@ export class AmColorPicker extends LitElement {
 
     return html`
       ${this.label ? html`<span class="label">${this.label}</span>` : nothing}
-      <div
+      <button
+        type="button"
         class="trigger ${this.invalid ? 'invalid' : ''}"
+        aria-label=${this.label || 'Choose color'}
+        aria-expanded=${String(this._open)}
+        aria-haspopup="dialog"
         aria-invalid=${this.invalid ? 'true' : nothing}
         aria-describedby=${this._showError ? this._errorId : nothing}
+        ?disabled=${this.disabled}
         @click=${() => { if (!this.disabled) this._open = !this._open; }}
         @blur=${this._handleTriggerBlur}
         @pointerenter=${this._handlePrefetch}
@@ -611,7 +740,7 @@ export class AmColorPicker extends LitElement {
       >
         <div class="swatch" part="swatch" style=${styleMap({'--_swatch-bg': currentColor})}></div>
         <span class="trigger-value">${this._hexInput || this.value}</span>
-      </div>
+      </button>
 
       <div class="panel ${this._open ? 'open' : ''}" part="panel" style=${styleMap({'--_alpha-color': alphaColor})}>
         <div class="area" style=${styleMap({'--_area-bg': hueColor})} @pointerdown=${this._handleAreaPointerDown}>
@@ -640,7 +769,7 @@ export class AmColorPicker extends LitElement {
         ${this.swatches.length > 0 ? html`
           <div class="swatches">
             ${this.swatches.map(s => html`
-              <button class="swatch-btn" style=${styleMap({'--_swatch-bg': s})} aria-label=${s}
+              <button type="button" class="swatch-btn" style=${styleMap({'--_swatch-bg': s})} aria-label=${s}
                 @click=${() => this._handleSwatchClick(s)}></button>
             `)}
           </div>

@@ -37,7 +37,7 @@ export const darkTokens = css`
     --am-primary-subtle: var(--am-color-primary-950);
     --am-primary-subtle-hover: var(--am-color-primary-900);
     --am-primary-subtle-text: var(--am-color-primary-300);
-    --am-primary-text: var(--am-color-neutral-0);
+    --am-primary-text: var(--am-color-neutral-950);
 
     /* Secondary */
     --am-secondary: var(--am-color-secondary-500);
@@ -116,7 +116,7 @@ export const darkTokens = css`
       --am-primary-subtle: var(--am-color-primary-950);
       --am-primary-subtle-hover: var(--am-color-primary-900);
       --am-primary-subtle-text: var(--am-color-primary-300);
-      --am-primary-text: var(--am-color-neutral-0);
+      --am-primary-text: var(--am-color-neutral-950);
 
       /* Secondary */
       --am-secondary: var(--am-color-secondary-500);

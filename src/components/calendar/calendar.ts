@@ -9,6 +9,15 @@ const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+interface CalendarDay {
+  date: number;
+  month: number;
+  year: number;
+  iso: string;
+  outside: boolean;
+}
 
 /**
  * Calendar — an inline month calendar for date selection.
@@ -17,7 +26,7 @@ const MONTHS = [
  * @csspart header - The month/year navigation header
  * @csspart day - Each day cell
  *
- * @fires change - Fires when a date is selected
+ * @fires {Event} change - Fires when a date is selected
  *
  * @example
  * ```html
@@ -43,6 +52,8 @@ export class AmCalendar extends LitElement {
   @state() private _viewMonth = new Date().getMonth();
   @state() private _pickerView: 'days' | 'months' | 'years' = 'days';
   @state() private _yearRangeStart = Math.floor(new Date().getFullYear() / 12) * 12;
+
+  private _daysCache: { year: number; month: number; days: CalendarDay[] } | null = null;
 
   static styles = [
     resetStyles,
@@ -286,14 +297,17 @@ export class AmCalendar extends LitElement {
     return false;
   }
 
-  private _getDays(): Array<{ date: number; month: number; year: number; iso: string; outside: boolean }> {
+  private _getDays(): CalendarDay[] {
     const year = this._viewYear;
     const month = this._viewMonth;
+    if (this._daysCache && this._daysCache.year === year && this._daysCache.month === month) {
+      return this._daysCache.days;
+    }
     const firstDay = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const daysInPrev = new Date(year, month, 0).getDate();
 
-    const days: Array<{ date: number; month: number; year: number; iso: string; outside: boolean }> = [];
+    const days: CalendarDay[] = [];
 
     // Previous month fill
     for (let i = firstDay - 1; i >= 0; i--) {
@@ -316,6 +330,7 @@ export class AmCalendar extends LitElement {
       days.push({ date: d, month: m, year: y, iso: this._toISO(y, m, d), outside: true });
     }
 
+    this._daysCache = { year, month, days };
     return days;
   }
 
@@ -323,8 +338,8 @@ export class AmCalendar extends LitElement {
     return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
 
-  private _renderWeekRows(days: Array<{ date: number; month: number; year: number; iso: string; outside: boolean }>) {
-    const weeks: typeof days[] = [];
+  private _renderWeekRows(days: CalendarDay[], todayIso: string) {
+    const weeks: CalendarDay[][] = [];
     for (let i = 0; i < days.length; i += 7) {
       weeks.push(days.slice(i, i + 7));
     }
@@ -332,10 +347,10 @@ export class AmCalendar extends LitElement {
       <div class="week-row" role="row">
         ${week.map(day => {
           const selected = day.iso === this.value;
-          const today = this._isToday(day.iso);
+          const today = day.iso === todayIso;
           const disabled = this._isDisabled(day.iso);
           return html`
-            <button class="day ${day.outside ? 'outside' : ''} ${selected ? 'selected' : ''} ${today ? 'today' : ''}"
+            <button type="button" class="day ${day.outside ? 'outside' : ''} ${selected ? 'selected' : ''} ${today ? 'today' : ''}"
               part="day"
               role="gridcell"
               ?disabled=${disabled}
@@ -350,23 +365,20 @@ export class AmCalendar extends LitElement {
     `);
   }
 
-  private _isToday(iso: string): boolean {
-    const now = new Date();
-    return iso === this._toISO(now.getFullYear(), now.getMonth(), now.getDate());
-  }
-
   private _renderDaysView() {
     const days = this._getDays();
+    const now = new Date();
+    const todayIso = this._toISO(now.getFullYear(), now.getMonth(), now.getDate());
 
     return html`
       <div class="header" part="header">
-        <button class="nav-btn" aria-label="Previous month" @click=${this._prevMonth}>
+        <button type="button" class="nav-btn" aria-label="Previous month" @click=${this._prevMonth}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M8.5 3.5L5 7l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="month-label" @click=${this._showMonths}>
+        <button type="button" class="month-label" @click=${this._showMonths}>
           ${MONTHS[this._viewMonth]} ${this._viewYear}
         </button>
-        <button class="nav-btn" aria-label="Next month" @click=${this._nextMonth}>
+        <button type="button" class="nav-btn" aria-label="Next month" @click=${this._nextMonth}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5.5 3.5L9 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
@@ -374,7 +386,7 @@ export class AmCalendar extends LitElement {
         ${DAYS.map(d => html`<span>${d}</span>`)}
       </div>
       <div class="grid" part="grid" role="grid">
-        ${this._renderWeekRows(days)}
+        ${this._renderWeekRows(days, todayIso)}
       </div>
     `;
   }
@@ -383,26 +395,25 @@ export class AmCalendar extends LitElement {
     const now = new Date();
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
-    const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     return html`
       <div class="header" part="header">
-        <button class="nav-btn" aria-label="Previous year" @click=${this._prevYear}>
+        <button type="button" class="nav-btn" aria-label="Previous year" @click=${this._prevYear}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M8.5 3.5L5 7l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="year-label" @click=${this._showYears}>
+        <button type="button" class="year-label" @click=${this._showYears}>
           ${this._viewYear}
         </button>
-        <button class="nav-btn" aria-label="Next year" @click=${this._nextYear}>
+        <button type="button" class="nav-btn" aria-label="Next year" @click=${this._nextYear}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5.5 3.5L9 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
       <div class="picker-grid">
         ${SHORT_MONTHS.map((name, i) => {
-          const selected = i === this._viewMonth && this._viewYear === currentYear;
+          const selected = i === this._viewMonth;
           const isCurrent = i === currentMonth && this._viewYear === currentYear;
           return html`
-            <button class="picker-cell ${selected ? 'selected' : ''} ${isCurrent && !selected ? 'current' : ''}"
+            <button type="button" class="picker-cell ${selected ? 'selected' : ''} ${isCurrent && !selected ? 'current' : ''}"
               @click=${() => this._selectMonth(i)}>
               ${name}
             </button>
@@ -420,11 +431,11 @@ export class AmCalendar extends LitElement {
 
     return html`
       <div class="header" part="header">
-        <button class="nav-btn" aria-label="Previous year range" @click=${this._prevYearRange}>
+        <button type="button" class="nav-btn" aria-label="Previous year range" @click=${this._prevYearRange}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M8.5 3.5L5 7l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <span class="month-label no-action">${rangeLabel}</span>
-        <button class="nav-btn" aria-label="Next year range" @click=${this._nextYearRange}>
+        <button type="button" class="nav-btn" aria-label="Next year range" @click=${this._nextYearRange}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5.5 3.5L9 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
@@ -433,7 +444,7 @@ export class AmCalendar extends LitElement {
           const selected = year === this._viewYear;
           const isCurrent = year === currentYear;
           return html`
-            <button class="picker-cell ${selected ? 'selected' : ''} ${isCurrent && !selected ? 'current' : ''}"
+            <button type="button" class="picker-cell ${selected ? 'selected' : ''} ${isCurrent && !selected ? 'current' : ''}"
               @click=${() => this._selectYear(year)}>
               ${year}
             </button>

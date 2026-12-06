@@ -22,8 +22,8 @@ const REQUIRED_MESSAGE = 'Please check this box if you want to proceed.';
  * @csspart label - The label wrapper
  * @csspart error - The validation error message region
  *
- * @fires input - Fires when checked state changes
- * @fires change - Fires when checked state changes
+ * @fires {Event} input - Fires when checked state changes
+ * @fires {Event} change - Fires when checked state changes
  *
  * @example
  * ```html
@@ -38,7 +38,21 @@ export class AmCheckbox extends LitElement {
 
   @property({ type: Boolean, reflect: true }) checked = false;
   @property({ type: Boolean, reflect: true }) indeterminate = false;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) required = false;
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property() name = '';
@@ -97,7 +111,8 @@ export class AmCheckbox extends LitElement {
         -webkit-tap-highlight-color: transparent;
       }
 
-      :host([disabled]) {
+      :host([disabled]),
+      :host(:disabled) {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;
@@ -179,6 +194,7 @@ export class AmCheckbox extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         flex-basis: 100%;
         width: 100%;
         margin-top: var(--am-space-1);
@@ -279,8 +295,37 @@ export class AmCheckbox extends LitElement {
    *
    * @param message - The error text to display, or `''` to clear to native.
    */
+  private _defaultChecked = false;
+  private _defaultCaptured = false;
+
   setCustomError(message: string): void {
     this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.checked = this._defaultChecked;
+    this.indeterminate = false;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    this.checked = state === this.value || state === 'on';
   }
 
   private _handleBlur = (): void => {
@@ -306,6 +351,10 @@ export class AmCheckbox extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultChecked = this.checked;
+    }
     this.addEventListener('click', this._toggle);
   }
 

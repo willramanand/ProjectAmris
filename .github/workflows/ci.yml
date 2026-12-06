@@ -23,6 +23,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: Typecheck
         run: npx tsc --noEmit
 
@@ -44,8 +47,24 @@ jobs:
 
       - run: npm ci
 
+      - name: Resolve Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-all-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
       - name: Install Chromium + WebKit + Firefox
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium webkit firefox
+
+      - name: Install Playwright OS dependencies
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium webkit firefox
 
       - name: Browser lane (real ElementInternals + in-browser axe)
         run: npm run test:browser
@@ -126,8 +145,24 @@ jobs:
 
       - run: npm ci
 
+      - name: Resolve Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
       - name: Install Chromium
-        run: npx playwright install chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
 
       # NOTE: the test:perf specs may hard-assert exact counts (e.g. overlay
       # computePosition===4, repositions===2) and can fail the vitest step BEFORE
@@ -141,15 +176,6 @@ jobs:
 
   size:
     runs-on: ubuntu-latest
-    # SOAK-ONLY (GATE-03): the enforcing brotli size gate below is soak-staged. A
-    # job-level continue-on-error lets a size regression annotate this job red
-    # WITHOUT flipping the CI workflow-run conclusion to failure, so release.yml's
-    # `workflow_run.conclusion == 'success'` publish gate stays reachable during
-    # the soak. Size is deterministic so its soak is short; REMOVE this line to
-    # make the size gate hard-blocking once the soak confirms no flakiness. Do NOT
-    # leave this wrapper on permanently — a forever continue-on-error is a fake
-    # report-only that masks a real regression (repo discipline, ci.yml above).
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -182,6 +208,9 @@ jobs:
       # ignores `lit`, so an inlined copy would be invisible to the budget above).
       - name: No-bundled-Lit assertion (report-only)
         run: node scripts/assert-no-bundled-lit.mjs
+
+      - name: Deep-import purity check
+        run: npm run purity:check
 
       # MEAS-05: @size-limit/esbuild-why --why cost breakdown — confirms what pulls
       # into each shipped chunk (e.g. highlight.js ships nowhere). Node-22 size lane.

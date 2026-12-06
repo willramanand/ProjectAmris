@@ -17,7 +17,7 @@ export type SplitViewOrientation = 'horizontal' | 'vertical';
  * @cssprop --am-split-view-divider-size - Divider width/height (default: 4px)
  * @cssprop --am-split-view-min - Minimum pane size (default: 8rem)
  *
- * @fires am-resize - Fires during resize with { position } detail (0–100)
+ * @fires {CustomEvent<{ position: number }>} am-resize - Fires during resize with { position } detail (0–100)
  *
  * @example
  * ```html

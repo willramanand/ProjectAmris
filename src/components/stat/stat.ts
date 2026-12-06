@@ -16,7 +16,6 @@ export type StatTrend = 'up' | 'down' | 'neutral';
  * @csspart label - The label element
  * @csspart value - The value element
  * @csspart description - The description element
- * @csspart trend - The trend indicator
  *
  * @example
  * ```html

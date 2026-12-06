@@ -17,8 +17,8 @@ import { uniqueId } from '../../utilities/unique-id.js';
  * @csspart input - The native range input element
  * @csspart error - The validation error message region
  *
- * @fires input - Fires during drag
- * @fires change - Fires on drag end
+ * @fires {Event} input - Fires during drag
+ * @fires {Event} change - Fires on drag end
  *
  * @example
  * ```html
@@ -35,7 +35,21 @@ export class AmSlider extends LitElement {
   @property({ type: Number }) min = 0;
   @property({ type: Number }) max = 100;
   @property({ type: Number }) step = 1;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
   @property({ type: Boolean, reflect: true }) invalid = false;
   @property() name = '';
   @property() label = '';
@@ -87,7 +101,8 @@ export class AmSlider extends LitElement {
         -webkit-tap-highlight-color: transparent;
       }
 
-      :host([disabled]) {
+      :host([disabled]),
+      :host(:disabled) {
         opacity: var(--am-disabled-opacity);
         cursor: not-allowed;
         pointer-events: none;
@@ -201,6 +216,7 @@ export class AmSlider extends LitElement {
       /* ---- Validation message ---- */
 
       .error-text {
+        display: var(--_am-error-display, block);
         margin-top: var(--am-space-1);
         color: var(--am-danger);
         font-size: var(--am-text-sm);
@@ -309,8 +325,51 @@ export class AmSlider extends LitElement {
    *
    * @param message - The error text to display, or `''` to clear to native.
    */
+  private _defaultValue = 0;
+  private _defaultCaptured = false;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
+  }
+
   setCustomError(message: string): void {
     this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    if (this._input) this._input.value = String(this._defaultValue);
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string' && state !== '') {
+      const n = Number(state);
+      if (!Number.isNaN(n)) {
+        this.value = n;
+        if (this._input) this._input.value = String(n);
+      }
+    }
   }
 
   private _handleInput(e: Event) {
@@ -321,6 +380,8 @@ export class AmSlider extends LitElement {
   private _handleChange(e: Event) {
     const input = e.target as HTMLInputElement;
     this.value = Number(input.value);
+    // Native <input type="range"> change events are composed: false and stop at the shadow boundary.
+    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
   private _handleBlur = (): void => {

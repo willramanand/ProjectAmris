@@ -1,7 +1,16 @@
-import { LitElement, css, html, nothing } from 'lit';
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { resetStyles } from '../../styles/reset.css.js';
 import { requestAssociatedFormSubmit } from '../../utilities/form-actions.js';
+import { ValidationController } from '../../internal/controllers/validation.js';
+import { attachInternalsSafe } from '../../internal/helpers/attach-internals-safe.js';
+import {
+  isFormFallbackEnabled,
+  syncFormFallback,
+  teardownFormFallback,
+  warnBelowFloorOnce,
+} from '../../internal/helpers/form-participation.js';
+import { uniqueId } from '../../utilities/unique-id.js';
 
 export type SearchFieldSize = 'sm' | 'md' | 'lg';
 
@@ -13,11 +22,12 @@ export type SearchFieldSize = 'sm' | 'md' | 'lg';
  * @csspart wrapper - The outer wrapper div
  * @csspart input - The native input element
  * @csspart clear - The clear button
+ * @csspart error - The validation error message region
  *
- * @fires input - Fires on input
- * @fires change - Fires on change
- * @fires am-clear - Fires when the clear button is clicked
- * @fires am-search - Fires on Enter key press with { value } detail
+ * @fires {Event} input - Fires on input
+ * @fires {Event} change - Fires on change
+ * @fires {CustomEvent<void>} am-clear - Fires when the clear button is clicked
+ * @fires {CustomEvent<{ value: string }>} am-search - Fires on Enter key press with { value } detail
  *
  * @example
  * ```html
@@ -27,13 +37,53 @@ export type SearchFieldSize = 'sm' | 'md' | 'lg';
  */
 @customElement('am-search-field')
 export class AmSearchField extends LitElement {
+  static formAssociated = true;
+
   @property() value = '';
   @property() placeholder = 'Search...';
   @property({ reflect: true }) size: SearchFieldSize = 'md';
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  private _disabled = false;
+  private _formDisabled = false;
+
+  @property({ type: Boolean })
+  get disabled(): boolean {
+    return this._disabled || this._formDisabled;
+  }
+  set disabled(value: boolean) {
+    const prev = this.disabled;
+    const next = Boolean(value);
+    if (this._disabled === next) return;
+    this._disabled = next;
+    this.toggleAttribute('disabled', next);
+    this.requestUpdate('disabled', prev);
+  }
+  @property({ type: Boolean, reflect: true }) required = false;
+  @property({ type: Boolean, reflect: true }) invalid = false;
   @property() name = '';
 
   @query('input') private inputEl!: HTMLInputElement;
+
+  private _internals: ElementInternals | null;
+  private readonly _errorId = uniqueId('am-search-error');
+  private _validation = new ValidationController(this, {
+    internals: () => this._internals,
+    anchor: () => this.inputEl,
+    describedById: this._errorId,
+  });
+
+  @state() private _focused = false;
+  @state() private _errorMessage = '';
+  @state() private _showError = false;
+  @state() private _submitFailed = false;
+  private _invalidFromValidation = false;
+  private _defaultValue = '';
+  private _defaultCaptured = false;
+
+  constructor() {
+    super();
+    this._internals = attachInternalsSafe(this);
+    this.addEventListener('invalid', this._onInvalid);
+  }
 
   static styles = [
     resetStyles,
@@ -64,6 +114,14 @@ export class AmSearchField extends LitElement {
       .wrapper.focused {
         border-color: var(--am-primary);
         box-shadow: 0 0 0 var(--am-focus-ring-width) color-mix(in srgb, var(--am-focus-ring) 25%, transparent);
+      }
+
+      .wrapper.invalid {
+        border-color: var(--am-danger);
+      }
+
+      .wrapper.invalid.focused {
+        box-shadow: 0 0 0 var(--am-focus-ring-width) color-mix(in srgb, var(--am-danger) 25%, transparent);
       }
 
       .wrapper.disabled {
@@ -151,6 +209,14 @@ export class AmSearchField extends LitElement {
         outline-offset: var(--am-focus-ring-offset);
       }
 
+      .error-text {
+        display: var(--_am-error-display, block);
+        margin-top: var(--am-space-1);
+        color: var(--am-danger);
+        font-size: var(--am-text-sm);
+        line-height: 1.3;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .wrapper,
         .clear-btn {
@@ -160,7 +226,107 @@ export class AmSearchField extends LitElement {
     `,
   ];
 
-  @state() private _focused = false;
+  connectedCallback() {
+    super.connectedCallback();
+    if (!this._defaultCaptured) {
+      this._defaultCaptured = true;
+      this._defaultValue = this.value;
+    }
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    teardownFormFallback(this);
+  }
+
+  protected updated(changed: PropertyValues) {
+    if (changed.has('value')) {
+      this._internals?.setFormValue(this.value);
+    }
+    if (!this._internals) {
+      if (isFormFallbackEnabled()) {
+        syncFormFallback(this, {
+          name: this.name,
+          value: this.value,
+          required: this.required,
+          disabled: this.disabled,
+        });
+      } else {
+        warnBelowFloorOnce('am-search-field');
+      }
+    }
+    this._syncValidation();
+  }
+
+  private _syncValidation(): void {
+    const input = this.inputEl;
+    if (input) {
+      if (input.validity.valueMissing) {
+        this._internals?.setValidity({ valueMissing: true }, input.validationMessage, input);
+      } else {
+        this._internals?.setValidity({});
+      }
+    }
+
+    const show = this._validation.invalid;
+    const message = show ? this._validation.message : '';
+
+    if (message !== this._errorMessage) {
+      this._errorMessage = message;
+    }
+    if (show !== this._showError) {
+      this._showError = show;
+      if (show) {
+        this.invalid = true;
+        this._invalidFromValidation = true;
+      } else if (this._invalidFromValidation) {
+        this.invalid = false;
+        this._invalidFromValidation = false;
+      }
+    }
+    if (!show) {
+      this._submitFailed = false;
+    }
+  }
+
+  private _onInvalid = (event: Event): void => {
+    event.preventDefault();
+    this._submitFailed = true;
+    this._validation.markTouched();
+  };
+
+  setCustomError(message: string): void {
+    this._validation.setCustomError(message);
+  }
+
+  get form(): HTMLFormElement | null { return this._validation.form; }
+  get validity(): ValidityState | undefined { return this._validation.validity; }
+  get validationMessage(): string { return this._validation.validationMessage; }
+  get willValidate(): boolean { return this._validation.willValidate; }
+  checkValidity(): boolean { return this._validation.checkValidity(); }
+  reportValidity(): boolean { return this._validation.reportValidity(); }
+  setCustomValidity(message: string): void { this.setCustomError(message); }
+
+  formDisabledCallback(disabled: boolean): void {
+    const prev = this.disabled;
+    if (this._formDisabled === disabled) return;
+    this._formDisabled = disabled;
+    this.requestUpdate('disabled', prev);
+  }
+
+  formResetCallback(): void {
+    this.value = this._defaultValue;
+    if (this.inputEl) this.inputEl.value = this._defaultValue;
+    this._submitFailed = false;
+    this._validation.reset();
+  }
+
+  formStateRestoreCallback(state: string | File | FormData | null): void {
+    if (typeof state === 'string') {
+      this.value = state;
+      if (this.inputEl) this.inputEl.value = state;
+    }
+  }
 
   private _handleInput(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -169,6 +335,8 @@ export class AmSearchField extends LitElement {
 
   private _handleChange(e: Event) {
     this.value = (e.target as HTMLInputElement).value;
+    // Native <input> change events are composed: false and stop at the shadow boundary.
+    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
   private _handleFocus() {
@@ -177,10 +345,12 @@ export class AmSearchField extends LitElement {
 
   private _handleBlur() {
     this._focused = false;
+    this._validation.markTouched();
   }
 
   private _handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
+      this._validation.markTouched();
       this.dispatchEvent(
         new CustomEvent('am-search', {
           detail: { value: this.value },
@@ -191,6 +361,7 @@ export class AmSearchField extends LitElement {
 
       requestAssociatedFormSubmit(this, {
         event: e,
+        internals: this._internals,
         disabled: this.disabled,
       });
     }
@@ -208,8 +379,8 @@ export class AmSearchField extends LitElement {
     this.dispatchEvent(
       new CustomEvent('am-clear', { bubbles: true, composed: true })
     );
-    this.inputEl?.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    this.inputEl?.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
   private _handleWrapperClick() {
@@ -227,6 +398,7 @@ export class AmSearchField extends LitElement {
     const wrapperClasses = [
       'wrapper',
       this._focused ? 'focused' : '',
+      this.invalid ? 'invalid' : '',
       this.disabled ? 'disabled' : '',
     ]
       .filter(Boolean)
@@ -246,7 +418,10 @@ export class AmSearchField extends LitElement {
           placeholder=${this.placeholder}
           name=${this.name || nothing}
           ?disabled=${this.disabled}
+          ?required=${this.required}
           aria-label=${this.placeholder}
+          aria-invalid=${this.invalid ? 'true' : nothing}
+          aria-describedby=${this._showError ? this._errorId : nothing}
           @input=${this._handleInput}
           @change=${this._handleChange}
           @focus=${this._handleFocus}
@@ -269,6 +444,15 @@ export class AmSearchField extends LitElement {
             `
           : nothing}
       </div>
+      ${this._showError
+        ? html`<div
+            id=${this._errorId}
+            part="error"
+            class="error-text"
+            role=${this._submitFailed ? 'alert' : nothing}
+            aria-live=${this._submitFailed ? 'off' : 'polite'}
+          >${this._errorMessage}</div>`
+        : nothing}
     `;
   }
 }
@@ -278,6 +462,3 @@ declare global {
     'am-search-field': AmSearchField;
   }
 }
-
-
-

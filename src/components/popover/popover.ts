@@ -3,7 +3,7 @@ import { customElement, property, query, state } from 'lit/decorators.js';
 import type { Placement } from '@floating-ui/dom';
 import { resetStyles } from '../../styles/reset.css.js';
 import { FloatingPositionController } from '../../internal/controllers/floating-position.js';
-import { prefetchFloating } from '../../internal/helpers/lazy-load.js';
+import { prefetchFloating } from '../../internal/helpers/lazy-floating.js';
 
 /**
  * Popover — a floating content panel anchored to a trigger element.
@@ -15,8 +15,8 @@ import { prefetchFloating } from '../../internal/helpers/lazy-load.js';
  * @csspart popover - The floating panel
  * @csspart arrow - The arrow element
  *
- * @fires am-open - Fires when the popover opens
- * @fires am-close - Fires when the popover closes
+ * @fires {CustomEvent<void>} am-open - Fires when the popover opens
+ * @fires {CustomEvent<void>} am-close - Fires when the popover closes
  *
  * @example
  * ```html
@@ -220,7 +220,9 @@ export class AmPopover extends LitElement {
         this._floatingController.stop();
         // Re-hide until the next open repositions (hidden-until-positioned, D-02).
         this._positioned = false;
-        this.dispatchEvent(new CustomEvent('am-close', { bubbles: true, composed: true }));
+        if (changed.get('open') === true) {
+          this.dispatchEvent(new CustomEvent('am-close', { bubbles: true, composed: true }));
+        }
       }
     }
   }
